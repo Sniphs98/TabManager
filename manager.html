@@ -51,6 +51,19 @@
         <textarea name="rules" rows="4" placeholder="youtube.com&#10;github.com/firma&#10;*.atlassian.net"></textarea>
         <small>Eine Regel pro Zeile. <code>youtube.com</code> passt auf die Domain samt Subdomains, <code>youtube</code> auf alle Domains, die das Wort enthalten, <code>github.com/firma</code> auf Adressen, die so beginnen, <code>*</code> ist ein Platzhalter.</small>
       </label>
+      <div class="field">
+        <span id="open-label">Beim Einschalten öffnen</span>
+        <div class="open-row" role="group" aria-labelledby="open-label">
+          <select name="openMode" aria-label="Welche Tabs">
+            <option value="all">Alle Tabs</option>
+            <option value="newest">Die neuesten</option>
+            <option value="oldest">Die ältesten</option>
+          </select>
+          <input name="openLimit" type="number" min="1" max="500" step="1" value="10" aria-label="Anzahl">
+          <span class="open-unit">Tabs</span>
+        </div>
+        <small>Bei großen Bereichen (z. B. 1000 YouTube-Tabs) öffnet der Schalter so nur einen Teil, der Rest bleibt gespeichert. „Neueste“ = zuletzt in den Bereich gekommen. Mit 📌 angepinnte Tabs öffnen immer zusätzlich.</small>
+      </div>
       <div class="sheet-actions">
         <button type="button" id="btn-delete" class="btn danger-text">Bereich löschen</button>
         <span class="spacer"></span>

@@ -44,6 +44,11 @@ Selbst bauen: `node scripts/build.mjs` (braucht Node 18+ und `zip`), danach lieg
 - **Schalter** am Bereich:
   - **aus** → die Tabs des Bereichs werden gespeichert und geschlossen
   - **an** → die gespeicherten Tabs werden wieder geöffnet (als Browser-Tabgruppe mit Name und Farbe)
+- **Große Bereiche** (z. B. 1000 YouTube-Tabs): unter `···` → *Beim Einschalten öffnen* einstellen,
+  dass nur **die neuesten** oder **die ältesten N** Tabs geöffnet werden (N frei wählbar).
+  „Neueste“ = zuletzt in den Bereich gekommen. Der Rest bleibt gespeichert, mit **Weitere N öffnen**
+  holst du den nächsten Schwung. Tabs mit **📌** (beim Darüberfahren am Tab) öffnen immer zusätzlich.
+  Ohne Limit fragt der Schalter ab 50 Tabs nach.
 - Ein Tab, den du in einen **ausgeschalteten** Bereich ziehst, wird gespeichert und geschlossen.
 - **Neue Tabs** kommen nur in einen Bereich, wenn sie **in dessen Tabgruppe** entstehen:
   „Neuer Tab in Gruppe“, ein Link aus einem Tab der Gruppe, oder du ziehst den Tab in der Tableiste

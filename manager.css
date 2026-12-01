@@ -225,6 +225,18 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round
 .item:is(:hover, :focus-within) .x { display: grid; }
 .item:is(:hover, :focus-within) .state { display: none; }
 .item .x:hover { background: rgba(127,127,127,.18); color: var(--text); }
+
+/* 📌 Anpinnen: bei Hover sichtbar, angepinnt immer sichtbar (in der Bereichsfarbe) */
+.item .pin-btn {
+  width: 24px; height: 24px; border: 0; border-radius: 50%; flex: none;
+  background: none; color: var(--muted); cursor: pointer; display: none; place-items: center;
+}
+.item .pin-btn svg { width: 14px; height: 14px; stroke-width: 1.6; }
+.item:is(:hover, :focus-within) .pin-btn, .item.pinned .pin-btn { display: grid; }
+.item .pin-btn:hover { background: rgba(127,127,127,.18); color: var(--text); }
+.item.pinned .pin-btn { color: var(--c, var(--accent)); }
+.item.pinned .pin-btn svg { fill: currentColor; }
+.item.pinned .state { display: none; }
 .pin { color: var(--faint); font-size: 10px; }
 
 .inbox-head { padding: 18px 16px 10px; border-bottom: 1px solid var(--line); }
@@ -302,6 +314,13 @@ dialog.sheet[open] { animation: pop .2s cubic-bezier(.3,.7,.4,1); }
 .sheet h2 { margin: 22px 0 4px; font-size: 15px; font-weight: 600; }
 .field { display: block; margin-bottom: 16px; }
 .field > span { display: block; margin-bottom: 6px; font-weight: 500; }
+.open-row { display: flex; align-items: center; gap: 8px; }
+.open-row select {
+  padding: 7px 10px; border-radius: 9px; border: 1px solid var(--line);
+  background: var(--surface-2); color: var(--text); font: inherit;
+}
+.open-row input[type=number] { width: 84px; }
+.open-unit { color: var(--muted); }
 .field input, .field textarea {
   width: 100%; padding: 8px 11px; border-radius: 9px;
   border: 1px solid var(--line); background: var(--surface-2); outline: none;
@@ -364,5 +383,5 @@ code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11px; 
 
 @media (pointer: coarse) {
   .item { height: 48px; }
-  .sel, .item .x, .state { display: grid; }
+  .sel, .item .x, .item .pin-btn, .state { display: grid; }
 }

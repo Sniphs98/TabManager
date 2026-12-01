@@ -29,6 +29,7 @@ function svg(viewBox, shapes) {
   return el;
 }
 const iconX = () => svg('0 0 12 12', [['path', { d: 'M2.5 2.5l7 7M9.5 2.5l-7 7' }]]);
+const iconPin = () => svg('0 0 20 20', [['path', { d: 'M7 3h6l-1 5 3 3H5l3-3-1-5zM10 11v6' }]]);
 const iconMore = () => svg('0 0 20 20', [4.5, 10, 15.5].map(cx => ['circle', { cx, cy: 10, r: 1.1 }]));
 
 /* ───────── Hilfen ───────── */
@@ -177,7 +178,7 @@ function focusSelector() {
   if (el.matches('.card-search')) {
     return { sel: `.card-search[data-search="${CSS.escape(el.dataset.search)}"]`, caret: el.selectionStart };
   }
-  const cls = [...el.classList].find(c => ['txt', 'sel', 'x', 'toggle', 'star', 'ghost-btn', 'btn'].includes(c));
+  const cls = [...el.classList].find(c => ['txt', 'sel', 'x', 'pin-btn', 'toggle', 'star', 'ghost-btn', 'btn'].includes(c));
   if (!cls) return null;
   const item = el.closest('[data-key]');
   if (item) return { sel: `[data-key="${CSS.escape(item.dataset.key)}"] .${cls}` };
@@ -186,9 +187,10 @@ function focusSelector() {
   return null;
 }
 
-function itemEl({ key, title, url, fav, sleeping, pinned, scope }) {
+function itemEl({ key, title, url, fav, sleeping, pinned, scope, pin }) {
+  const isEntry = key.startsWith('e:');
   const el = h('div', {
-    class: 'item' + (sleeping ? ' sleeping' : '') + (selection.has(key) ? ' selected' : '') + (matchesQuery(title, url, scope) ? '' : ' hidden'),
+    class: 'item' + (sleeping ? ' sleeping' : '') + (pin ? ' pinned' : '') + (selection.has(key) ? ' selected' : '') + (matchesQuery(title, url, scope) ? '' : ' hidden'),
     draggable: 'true', dataset: { key, title: title || '', url: url || '' }, title: title + '\n' + url
   },
     h('input', { type: 'checkbox', class: 'sel', checked: selection.has(key), 'aria-label': `„${title || url}“ auswählen` }),
@@ -197,6 +199,11 @@ function itemEl({ key, title, url, fav, sleeping, pinned, scope }) {
       h('div', { class: 't' }, title || url || 'Neuer Tab'),
       h('div', { class: 'u' }, pinned ? '📌 ' : '', TB.hostOf(url))),
     h('span', { class: 'state', title: sleeping ? 'Gespeichert (nicht geöffnet)' : 'Geöffnet' }),
+    isEntry ? h('button', {
+      class: 'pin-btn', type: 'button', 'aria-pressed': String(!!pin),
+      title: pin ? 'Angepinnt: öffnet immer beim Einschalten' : 'Anpinnen: immer beim Einschalten öffnen',
+      'aria-label': `${title || url} anpinnen`
+    }, iconPin()) : null,
     h('button', { class: 'x', type: 'button', title: key.startsWith('t:') ? 'Tab schließen' : 'Aus Bereich entfernen', 'aria-label': `${key.startsWith('t:') ? 'Tab schließen' : 'Aus Bereich entfernen'}: ${title || url}` }, iconX())
   );
   return el;
@@ -254,6 +261,12 @@ function renderBoard(tabById) {
       title: g.active ? 'Ausschalten (Tabs schließen & speichern)' : 'Einschalten (Tabs öffnen)'
     });
     toggle.addEventListener('change', async () => {
+      // Schutz: ohne Limit sehr viele Tabs auf einmal öffnen?
+      if (toggle.checked && !g.openLimit && sleeping > 50 &&
+          !confirm(`${g.name}: ${sleeping} Tabs auf einmal öffnen?\n\nTipp: Unter ··· → „Beim Einschalten öffnen“ kannst du einstellen, dass nur z. B. die 10 neuesten geöffnet werden.`)) {
+        toggle.checked = false;
+        return;
+      }
       toggle.disabled = true;
       try { await send(toggle.checked ? 'activate' : 'deactivate', { groupId: g.id }); }
       catch (e) { fail(e); toggle.checked = !toggle.checked; }
@@ -263,10 +276,16 @@ function renderBoard(tabById) {
     const sub = [];
     sub.push(h('span', { class: 'grow' },
       g.entries.length ? `${plural(g.entries.length, 'Tab', 'Tabs')}${live ? ` · ${live} offen` : ''}` : 'Leer',
+      g.openLimit ? h('span', { class: 'chip', title: 'Der Schalter öffnet nur diese Tabs (plus angepinnte)' }, `öffnet ${g.openLimit} ${g.openOrder === 'oldest' ? 'älteste' : 'neueste'}`) : null,
       g.rules.length ? h('span', {}, '  ', ...g.rules.slice(0, 3).map(r => h('span', { class: 'chip' }, r)), g.rules.length > 3 ? h('span', { class: 'chip' }, '+' + (g.rules.length - 3)) : null) : null
     ));
     if (g.active && sleeping) {
-      sub.push(h('button', { class: 'btn small', onclick: () => send('activate', { groupId: g.id }).catch(fail) }, sleeping + ' öffnen'));
+      if (g.openLimit) {
+        const more = Math.min(g.openLimit, g.entries.filter(e => e.tabId == null && !e.pin).length);
+        if (more) sub.push(h('button', { class: 'btn small', onclick: () => send('openMore', { groupId: g.id }).catch(fail) }, `Weitere ${more} öffnen`));
+      } else {
+        sub.push(h('button', { class: 'btn small', onclick: () => send('activate', { groupId: g.id }).catch(fail) }, sleeping + ' öffnen'));
+      }
     }
 
     const listEl = h('div', { class: 'list', dataset: { scroll: g.id } });
@@ -279,7 +298,8 @@ function renderBoard(tabById) {
         url: (t && urlOf(t) && urlOf(t) !== 'about:blank') ? urlOf(t) : e.url,
         fav: (t && t.favIconUrl) || e.favIconUrl,
         sleeping: e.tabId == null,
-        scope: g.id
+        scope: g.id,
+        pin: e.pin
       }));
     }
 
@@ -410,6 +430,13 @@ document.addEventListener('click', async ev => {
   const key = item.dataset.key;
   const id = key.slice(2);
 
+  if (ev.target.closest('.pin-btn')) {
+    // angepinnt in der Auswahl → alle ausgewählten mit an-/abpinnen
+    const pin = !item.classList.contains('pinned');
+    const keys = selection.has(key) ? [...selection].filter(k => k.startsWith('e:')) : [key];
+    try { await send('setPin', { entryIds: keys.map(k => k.slice(2)), pin }); } catch (e) { fail(e); }
+    return;
+  }
   if (ev.target.closest('.x')) {
     try {
       if (key.startsWith('t:')) await api.tabs.remove(Number(id));
@@ -601,6 +628,15 @@ function buildSwatches() {
       h('span', { style: `--sw:${c.hex}` }))));
 }
 
+// Anzahl-Feld nur zeigen, wenn nicht „Alle Tabs“
+function syncOpenRow() {
+  const form = $('#form-edit');
+  const all = form.openMode.value === 'all';
+  form.openLimit.hidden = all;
+  $('.open-unit', form).hidden = all;
+}
+$('#form-edit').openMode.addEventListener('change', syncOpenRow);
+
 function openEdit(groupId) {
   editingId = groupId;
   const g = groupId ? state.groups.find(x => x.id === groupId) : null;
@@ -611,6 +647,9 @@ function openEdit(groupId) {
   const used = new Set(state.groups.map(x => x.color));
   const color = g ? g.color : (Object.keys(COLORS).find(c => !used.has(c)) || 'grey');
   $$('input[name=color]', form).forEach(r => (r.checked = r.value === color));
+  form.openMode.value = g && g.openLimit ? (g.openOrder || 'newest') : 'all';
+  form.openLimit.value = (g && g.openLimit) || 10;
+  syncOpenRow();
   $('#btn-delete').hidden = !g;
   $('#dlg-edit').showModal();
   form.name.focus();
@@ -626,7 +665,9 @@ $('#dlg-edit').addEventListener('close', async () => {
   const data = {
     name: form.name.value.trim() || 'Bereich',
     color: (form.querySelector('input[name=color]:checked') || {}).value || 'grey',
-    rules: form.rules.value.split(/\n|,/).map(s => s.trim()).filter(Boolean)
+    rules: form.rules.value.split(/\n|,/).map(s => s.trim()).filter(Boolean),
+    openLimit: form.openMode.value === 'all' ? 0 : Math.min(500, Math.max(1, Math.round(Number(form.openLimit.value) || 10))),
+    openOrder: form.openMode.value === 'oldest' ? 'oldest' : 'newest'
   };
   try {
     if (editingId) await send('updateGroup', { groupId: editingId, patch: data });
