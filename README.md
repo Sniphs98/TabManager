@@ -49,6 +49,9 @@ Selbst bauen: `node scripts/build.mjs` (braucht Node 18+ und `zip`), danach lieg
   „Neueste“ = zuletzt in den Bereich gekommen. Der Rest bleibt gespeichert, mit **Weitere N öffnen**
   holst du den nächsten Schwung. Tabs mit **📌** (beim Darüberfahren am Tab) öffnen immer zusätzlich.
   Ohne Limit fragt der Schalter ab 50 Tabs nach.
+- **Rollendes Fenster** (Standard: an, bei „die neuesten N“): Es bleiben immer nur N Tabs offen.
+  Kommt ein neuer Tab in den Bereich, wird der älteste offene gespeichert und geschlossen –
+  nie angepinnte und nie der gerade angezeigte. Ein Tab, den du von Hand aus der Karte öffnest, zählt als neu.
 - Ein Tab, den du in einen **ausgeschalteten** Bereich ziehst, wird gespeichert und geschlossen.
 - **Neue Tabs** kommen nur in einen Bereich, wenn sie **in dessen Tabgruppe** entstehen:
   „Neuer Tab in Gruppe“, ein Link aus einem Tab der Gruppe, oder du ziehst den Tab in der Tableiste

@@ -321,6 +321,14 @@ dialog.sheet[open] { animation: pop .2s cubic-bezier(.3,.7,.4,1); }
 }
 .open-row input[type=number] { width: 84px; }
 .open-unit { color: var(--muted); }
+.rolling-row { display: flex; align-items: flex-start; gap: 10px; margin-top: 10px; cursor: pointer; font-size: 12px; color: var(--muted); }
+.rolling-row b { color: var(--text); font-weight: 600; }
+/* Schalter nicht wie ein Textfeld behandeln (.field input gilt sonst auch hier) */
+.field .rolling-row input.toggle {
+  --c: #34c759; flex: none; width: 38px; height: 23px; margin-top: 1px;
+  padding: 0; border: 0; border-radius: 999px; background: rgba(120,120,128,.24); box-shadow: none;
+}
+.field .rolling-row input.toggle:checked { background: var(--c); }
 .field input, .field textarea {
   width: 100%; padding: 8px 11px; border-radius: 9px;
   border: 1px solid var(--line); background: var(--surface-2); outline: none;

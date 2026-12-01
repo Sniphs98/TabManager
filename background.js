@@ -19,7 +19,8 @@ const BACKUP_KEEP = 30;
 
 function newGroup(name, color, rules) {
   // openLimit 0 = beim Einschalten alle öffnen, sonst nur N (neueste/älteste) + angepinnte
-  return { id: TB.uid(), name, color, rules: rules || [], active: false, entries: [], openLimit: 0, openOrder: 'newest' };
+  // rolling: bei „die neuesten N“ immer nur N offen halten (Standard: an)
+  return { id: TB.uid(), name, color, rules: rules || [], active: false, entries: [], openLimit: 0, openOrder: 'newest', rolling: true };
 }
 
 /* Welche gespeicherten Einträge öffnet der Schalter?
@@ -29,6 +30,29 @@ function byAge(g) {
   list.sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0)); // neueste zuerst
   return g.openOrder === 'oldest' ? list.reverse() : list;
 }
+/* Rollendes Fenster: Bei „die neuesten N“ + rolling bleiben höchstens N (nicht angepinnte) Tabs offen.
+   Kommt einer dazu, wird der älteste offene gespeichert und geschlossen (nicht gelöscht).
+   „Neu“ = in den Bereich gekommen (addedAt) oder von Hand aus der Karte geöffnet (openedAt).
+   Nie geschlossen: angepinnte Tabs und der gerade angezeigte Tab. */
+const recency = e => Math.max(e.addedAt || 0, e.openedAt || 0);
+async function trimRolling(g) {
+  if (!g || !g.active || !g.rolling || !g.openLimit || g.openOrder === 'oldest') return;
+  const live = g.entries.filter(e => e.tabId != null && !e.pin).sort((a, b) => recency(b) - recency(a));
+  if (live.length <= g.openLimit) return;
+  const close = [];
+  let excess = live.length - g.openLimit;
+  for (const e of [...live].reverse()) {               // älteste zuerst
+    if (excess <= 0) break;
+    const t = await api.tabs.get(e.tabId).catch(() => null);
+    if (t && t.active) continue;                       // angezeigten Tab nicht wegnehmen → nächstältester
+    if (t) { refreshEntry(e, t); close.push(t.id); }
+    e.tabId = null;
+    excess--;
+  }
+  await save(); // erst speichern, dann schließen
+  await closeTabs(close);
+}
+
 function entriesToOpen(g) {
   const sleeping = g.entries.filter(e => e.tabId == null && e.url);
   if (!g.openLimit) return sleeping;
@@ -78,7 +102,7 @@ async function load() {
     state.settingsRev = 2;
     await save();
   }
-  state.groups = (state.groups || []).map(g => ({ rules: [], entries: [], active: false, color: 'grey', openLimit: 0, openOrder: 'newest', ...g }));
+  state.groups = (state.groups || []).map(g => ({ rules: [], entries: [], active: false, color: 'grey', openLimit: 0, openOrder: 'newest', rolling: true, ...g }));
   // Einträge ohne Zeitstempel (ältere Versionen): Reihenfolge in der Liste = Reihenfolge des Hinzufügens
   const base = Date.now();
   for (const g of state.groups) g.entries.forEach((e, i) => { if (!e.addedAt) e.addedAt = base - (g.entries.length - i) * 1000; });
@@ -246,7 +270,7 @@ async function snapshot(reason) {
     reason,
     groups: state.groups.map(g => ({
       id: g.id, name: g.name, color: g.color, rules: g.rules, active: g.active,
-      openLimit: g.openLimit, openOrder: g.openOrder,
+      openLimit: g.openLimit, openOrder: g.openOrder, rolling: g.rolling,
       entries: g.entries.map(e => ({ id: e.id, url: e.url, title: e.title, favIconUrl: e.favIconUrl, addedAt: e.addedAt, pin: e.pin }))
     })),
     unsorted: tabs.filter(t => !assigned.has(t.id) && !t.incognito && TB.isRealUrl(tabUrl(t)))
@@ -292,6 +316,7 @@ const ops = {
     state.focusGroupId = g.id;
     await save();
     await openEntries(g, entriesToOpen(g));
+    await trimRolling(g);
   },
 
   // „Weitere N öffnen“: nächster Schwung gespeicherter Tabs in der eingestellten Reihenfolge
@@ -349,6 +374,7 @@ const ops = {
     await save();
     await addToNative(g, toGroup);
     await closeTabs(toClose);
+    await trimRolling(g);
     return list.length;
   },
 
@@ -400,6 +426,7 @@ const ops = {
     await save();
     await addToNative(target, toGroup);
     await closeTabs(toClose);
+    await trimRolling(target);
   },
 
   async removeEntries({ entryIds }) {
@@ -430,8 +457,10 @@ const ops = {
     const t = await openTab(e, await targetWindowId(), true);
     if (!t) throw new Error('Diese Adresse darf von Erweiterungen nicht geöffnet werden.');
     e.tabId = t.id;
+    e.openedAt = Date.now(); // von Hand geöffnet → zählt im rollenden Fenster als neu
     await save();
     await addToNative(f.group, [t.id]);
+    await trimRolling(f.group);
   },
 
   async autoSort() {
@@ -447,10 +476,11 @@ const ops = {
     return { moved };
   },
 
-  async createGroup({ name, color, rules, openLimit, openOrder }) {
+  async createGroup({ name, color, rules, openLimit, openOrder, rolling }) {
     const g = newGroup(name || 'Neuer Bereich', color || 'grey', rules || []);
     g.openLimit = Math.max(0, Number(openLimit) || 0);
     g.openOrder = openOrder === 'oldest' ? 'oldest' : 'newest';
+    g.rolling = rolling !== false;
     state.groups.push(g);
     await save();
     return g.id;
@@ -460,9 +490,10 @@ const ops = {
     const g = getGroup(groupId);
     if (!g) return;
     const metaChanged = (patch.name != null && patch.name !== g.name) || (patch.color != null && patch.color !== g.color);
-    for (const k of ['name', 'color', 'rules', 'openLimit', 'openOrder']) if (patch[k] != null) g[k] = patch[k];
+    for (const k of ['name', 'color', 'rules', 'openLimit', 'openOrder', 'rolling']) if (patch[k] != null) g[k] = patch[k];
     await save();
     if (metaChanged) await syncNativeMeta(g);
+    await trimRolling(g); // neues Limit gilt sofort
   },
 
   async deleteGroup({ groupId }) {
@@ -533,6 +564,7 @@ async function importGroups(groups, unsorted, date) {
     id: g.id || TB.uid(), name: g.name || 'Bereich', color: TB.COLORS[g.color] ? g.color : 'grey',
     rules: Array.isArray(g.rules) ? g.rules : [], active: false,
     openLimit: Math.max(0, Number(g.openLimit) || 0), openOrder: g.openOrder === 'oldest' ? 'oldest' : 'newest',
+    rolling: g.rolling !== false,
     entries: (g.entries || []).filter(e => e && e.url).map((e, i, all) => ({
       id: e.id || TB.uid(), url: e.url, title: e.title || '', favIconUrl: e.favIconUrl || '', tabId: null,
       addedAt: e.addedAt || Date.now() - (all.length - i) * 1000, pin: !!e.pin
@@ -582,6 +614,7 @@ api.tabs.onCreated.addListener(tab => enqueue(async () => {
   target.entries.push(entry);
   await save();
   await addToNative(target, [tab.id]);
+  await trimRolling(target);
 }));
 
 api.tabs.onUpdated.addListener((tabId, change, tab) => {
@@ -613,6 +646,7 @@ api.tabs.onUpdated.addListener((tabId, change, tab) => {
         owner.entries.push(entry);
         freshTabs.delete(tabId);
         await save();
+        await trimRolling(owner);
         f = findByTab(tabId);
       }
     }
@@ -633,7 +667,7 @@ api.tabs.onUpdated.addListener((tabId, change, tab) => {
       } else if (before !== f.entry.url + '|' + f.entry.title + '|' + f.entry.favIconUrl) {
         await save();
       }
-      if (moved) await addToNative(moved, [tabId]);
+      if (moved) { await addToNative(moved, [tabId]); await trimRolling(moved); }
       return;
     }
 
@@ -645,6 +679,7 @@ api.tabs.onUpdated.addListener((tabId, change, tab) => {
         m.entries.push(entryFromTab(tab));
         await save();
         await addToNative(m, [tabId]);
+        await trimRolling(m);
       }
     }
   });
