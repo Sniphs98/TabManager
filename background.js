@@ -537,9 +537,12 @@ api.tabs.onUpdated.addListener((tabId, change, tab) => {
     let f = findByTab(tabId);
     const url = tabUrl(tab);
 
-    if (f && TB.isManagerUrl(url)) {                      // Verwaltungsseite gehört nie in einen Bereich
-      f.group.entries.splice(f.index, 1);
-      await save();
+    if (TB.isManagerUrl(url)) {                           // Verwaltungsseite gehört nie in einen Bereich
+      if (f) {
+        f.group.entries.splice(f.index, 1);
+        await save();
+      }
+      if (tab.groupId >= 0 || change.groupId >= 0) await ungroup([tabId]);
       return;
     }
 

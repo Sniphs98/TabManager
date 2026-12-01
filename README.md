@@ -2,6 +2,8 @@
 
 Tab-Manager für **Chrome und Firefox** (Manifest V3, ein Code für beide).
 
+![Tab-Bereiche: links die unsortierten Tabs, rechts farbige Bereiche mit Ein/Aus-Schalter](docs/screenshot.png)
+
 ## Download
 
 Fertige Pakete liegen unter **[Releases](../../releases)**:
