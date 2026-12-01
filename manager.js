@@ -7,7 +7,9 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 let state = null;          // Bereiche (aus storage.local, geschrieben nur vom Hintergrund)
 let tabs = [];             // alle offenen Browser-Tabs
 let selection = new Set(); // "t:<tabId>" (unsortiert) oder "e:<entryId>" (Eintrag)
-let query = '';
+let query = '';             // Suche oben (alle Spalten)
+const filters = new Map();  // Suche je Karte: 'inbox' bzw. Bereichs-ID → Text
+let anchorKey = null;       // Ausgangspunkt für Shift-Klick
 let dragKeys = [];
 let dragging = false;
 let renderPending = false;
@@ -76,9 +78,46 @@ function favicon(url, iconUrl) {
   return img;
 }
 
-function matchesQuery(title, url) {
-  if (!query) return true;
-  return (title + ' ' + url).toLowerCase().includes(query);
+function matchesQuery(title, url, scope) {
+  const text = (title + ' ' + url).toLowerCase();
+  const local = filters.get(scope) || '';
+  return (!query || text.includes(query)) && (!local || text.includes(local));
+}
+
+// Suchfeld in einer Karte: filtert sofort, ohne die Seite neu zu zeichnen
+function searchField(scope, label) {
+  const input = h('input', {
+    type: 'search', class: 'card-search', placeholder: 'Suchen', 'aria-label': label,
+    autocomplete: 'off', dataset: { search: scope }, value: filters.get(scope) || ''
+  });
+  input.addEventListener('input', () => {
+    filters.set(scope, input.value.trim().toLowerCase());
+    const zone = input.closest('.card, .inbox');
+    for (const el of $$('.item', zone)) {
+      el.classList.toggle('hidden', !matchesQuery(el.dataset.title, el.dataset.url, scope));
+    }
+    updateNoHits(zone);
+  });
+  input.addEventListener('keydown', ev => {
+    if (ev.key === 'Escape' && input.value) {
+      ev.stopPropagation();
+      input.value = '';
+      input.dispatchEvent(new Event('input'));
+    }
+  });
+  return h('label', { class: 'search-field' },
+    svg('0 0 20 20', [['circle', { cx: 8.5, cy: 8.5, r: 5.5 }], ['path', { d: 'M13 13l4 4' }]]), input);
+}
+
+// „Keine Treffer“, wenn die Suche alles ausblendet
+function updateNoHits(zone) {
+  const list = $('.list', zone);
+  if (!list) return;
+  const items = $$('.item', list);
+  const none = items.length > 0 && items.every(el => el.classList.contains('hidden'));
+  const hint = $('.no-hits', list);
+  if (none && !hint) list.append(h('div', { class: 'empty no-hits' }, 'Keine Treffer'));
+  if (!none && hint) hint.replaceWith();
 }
 
 /* ───────── Rendern ───────── */
@@ -116,30 +155,39 @@ function render() {
 
   for (const [k, top] of scroll) { const el = $(`[data-scroll="${k}"]`); if (el) el.scrollTop = top; }
   document.body.classList.toggle('has-selection', selection.size > 0);
-  if (refocus) { const el = $(refocus); if (el) el.focus({ preventScroll: true }); }
+  if (refocus) {
+    const el = $(refocus.sel);
+    if (el) {
+      el.focus({ preventScroll: true });
+      if (refocus.caret != null) el.setSelectionRange(refocus.caret, refocus.caret);
+    }
+  }
 }
 
 // Fokus über das Neuzeichnen hinweg behalten (Tastaturbedienung)
 function focusSelector() {
   const el = document.activeElement;
   if (!el || el === document.body || el.closest('dialog, .topbar')) return null;
+  if (el.matches('.card-search')) {
+    return { sel: `.card-search[data-search="${CSS.escape(el.dataset.search)}"]`, caret: el.selectionStart };
+  }
   const cls = [...el.classList].find(c => ['txt', 'sel', 'x', 'toggle', 'star', 'ghost-btn', 'btn'].includes(c));
   if (!cls) return null;
   const item = el.closest('[data-key]');
-  if (item) return `[data-key="${CSS.escape(item.dataset.key)}"] .${cls}`;
+  if (item) return { sel: `[data-key="${CSS.escape(item.dataset.key)}"] .${cls}` };
   const card = el.closest('[data-group]');
-  if (card) return `.card[data-group="${CSS.escape(card.dataset.group)}"] .${cls}`;
+  if (card) return { sel: `.card[data-group="${CSS.escape(card.dataset.group)}"] .${cls}` };
   return null;
 }
 
-function itemEl({ key, title, url, fav, sleeping, pinned }) {
+function itemEl({ key, title, url, fav, sleeping, pinned, scope }) {
   const el = h('div', {
-    class: 'item' + (sleeping ? ' sleeping' : '') + (selection.has(key) ? ' selected' : '') + (matchesQuery(title, url) ? '' : ' hidden'),
-    draggable: 'true', dataset: { key }, title: title + '\n' + url
+    class: 'item' + (sleeping ? ' sleeping' : '') + (selection.has(key) ? ' selected' : '') + (matchesQuery(title, url, scope) ? '' : ' hidden'),
+    draggable: 'true', dataset: { key, title: title || '', url: url || '' }, title: title + '\n' + url
   },
     h('input', { type: 'checkbox', class: 'sel', checked: selection.has(key), 'aria-label': `„${title || url}“ auswählen` }),
     favicon(url, fav),
-    h('div', { class: 'txt', role: 'button', tabindex: '0', 'aria-label': `${title || url || 'Neuer Tab'}, ${sleeping ? 'gespeichert, öffnen' : 'geöffnet, anzeigen'}` },
+    h('div', { class: 'txt', role: 'button', tabindex: '0', 'aria-label': `${title || url || 'Neuer Tab'}, ${sleeping ? 'gespeichert' : 'geöffnet'}. Enter öffnet, Leertaste wählt aus` },
       h('div', { class: 't' }, title || url || 'Neuer Tab'),
       h('div', { class: 'u' }, pinned ? '📌 ' : '', TB.hostOf(url))),
     h('span', { class: 'state', title: sleeping ? 'Gespeichert (nicht geöffnet)' : 'Geöffnet' }),
@@ -159,23 +207,28 @@ function renderInbox() {
   windows.forEach((w, i) => {
     if (windows.length > 1) listEl.append(h('div', { class: 'win-label' }, 'Fenster ' + (i + 1)));
     for (const t of list.filter(t => t.windowId === w)) {
-      listEl.append(itemEl({ key: 't:' + t.id, title: t.title, url: urlOf(t), fav: t.favIconUrl, pinned: t.pinned }));
+      listEl.append(itemEl({ key: 't:' + t.id, title: t.title, url: urlOf(t), fav: t.favIconUrl, pinned: t.pinned, scope: 'inbox' }));
     }
   });
 
   box.replaceChildren(
     h('div', { class: 'inbox-head' },
       h('h2', {}, 'Unsortiert', h('span', { class: 'n' }, list.length)),
-      h('p', {}, 'Offene Tabs ohne Bereich. Ziehen oder auswählen und verschieben.'),
+      h('p', {}, 'Klick wählt aus, ⇧-Klick wählt einen Bereich, Doppelklick zeigt den Tab. Dann ziehen oder unten verschieben.'),
       list.length ? h('div', { class: 'inbox-tools' },
+        searchField('inbox', 'Unsortierte Tabs durchsuchen'),
         h('button', { class: 'btn small', onclick: () => {
-          for (const t of list) allSel ? selection.delete('t:' + t.id) : selection.add('t:' + t.id);
+          // nur die sichtbaren (gefilterten) Tabs
+          const keys = $$('#unsorted .item:not(.hidden)').map(el => el.dataset.key);
+          const all = keys.length > 0 && keys.every(k => selection.has(k));
+          for (const k of keys) all ? selection.delete(k) : selection.add(k);
           render();
-        } }, allSel ? 'Auswahl aufheben' : 'Alle auswählen')
+        } }, allSel ? 'Keine' : 'Alle')
       ) : null
     ),
     listEl
   );
+  updateNoHits(box);
 }
 
 function renderBoard(tabById) {
@@ -216,7 +269,8 @@ function renderBoard(tabById) {
         title: (t && t.title) || e.title,
         url: (t && urlOf(t) && urlOf(t) !== 'about:blank') ? urlOf(t) : e.url,
         fav: (t && t.favIconUrl) || e.favIconUrl,
-        sleeping: e.tabId == null
+        sleeping: e.tabId == null,
+        scope: g.id
       }));
     }
 
@@ -224,7 +278,7 @@ function renderBoard(tabById) {
       h('header', { class: 'card-head' },
         h('div', { class: 'head-row' },
           h('h2', { class: 'card-title', id: 'title-' + g.id, draggable: 'true', title: 'Ziehen zum Umsortieren' }, h('span', { class: 'dot', 'aria-hidden': 'true' }), g.name),
-          g.active ? h('button', {
+          g.active && state.settings.autoAssignNew ? h('button', {
             class: 'ghost-btn star' + (isFocus ? ' on' : ''), type: 'button', 'aria-pressed': String(isFocus),
             'aria-label': `Neue Tabs in ${g.name} einsortieren`,
             title: isFocus ? 'Neue Tabs landen hier' : 'Neue Tabs hier einsortieren',
@@ -233,12 +287,14 @@ function renderBoard(tabById) {
           h('button', { class: 'ghost-btn', type: 'button', title: 'Bearbeiten', 'aria-label': `${g.name} bearbeiten`, onclick: () => openEdit(g.id) }, iconMore()),
           toggle
         ),
-        h('div', { class: 'card-sub' }, sub)
+        h('div', { class: 'card-sub' }, sub),
+        g.entries.length ? searchField(g.id, `${g.name} durchsuchen`) : null
       ),
       listEl
     );
   });
   board.replaceChildren(...cards);
+  for (const card of cards) updateNoHits(card);
 }
 
 function renderAutosortBtn() {
@@ -317,30 +373,73 @@ document.addEventListener('click', async ev => {
   const key = item.dataset.key;
   const id = key.slice(2);
 
-  if (ev.target.closest('.sel') || ev.metaKey || ev.ctrlKey || ev.shiftKey) {
+  if (ev.target.closest('.x')) {
+    try {
+      if (key.startsWith('t:')) await api.tabs.remove(Number(id));
+      else await send('removeEntries', { entryIds: [id] });
+    } catch (e) { fail(e); }
+    return;
+  }
+  if (ev.target.closest('.sel') || ev.metaKey || ev.ctrlKey) {
     if (!ev.target.closest('.sel')) ev.preventDefault();
-    selection.has(key) ? selection.delete(key) : selection.add(key);
+    toggleSelect(key);
+    return;
+  }
+  if (ev.shiftKey) {                       // Bereich vom letzten Klick bis hier
+    ev.preventDefault();
+    selectRange(item);
+    return;
+  }
+  if (key.startsWith('t:')) {              // Unsortiert: Klick wählt aus (Doppelklick zeigt den Tab)
+    if (ev.detail > 1) return;
+    const only = selection.size === 1 && selection.has(key);
+    selection.clear();
+    if (!only) selection.add(key);
+    anchorKey = key;
     render();
     return;
   }
-  try {
-    if (ev.target.closest('.x')) {
-      if (key.startsWith('t:')) await api.tabs.remove(Number(id));
-      else await send('removeEntries', { entryIds: [id] });
-      return;
-    }
-    if (key.startsWith('t:')) await focusTab(Number(id));
-    else await send('openEntry', { entryId: id });
-  } catch (e) { fail(e); }
+  openKey(key);                            // Bereich: Klick öffnet bzw. zeigt den Tab
 });
 
-// Tastatur: Enter/Leertaste auf dem Tab-Eintrag öffnet ihn (wie ein Button)
-document.addEventListener('keydown', ev => {
-  if (ev.key === 'Enter' && ev.target.matches('.txt[role=button]')) ev.target.click();
-  if (ev.key === ' ' && ev.target.matches('.txt[role=button]')) ev.preventDefault();
+document.addEventListener('dblclick', ev => {
+  const item = ev.target.closest('.item');
+  if (!item || ev.target.closest('.x, .sel') || !item.dataset.key.startsWith('t:')) return;
+  openKey(item.dataset.key);
 });
-document.addEventListener('keyup', ev => {
-  if (ev.key === ' ' && ev.target.matches('.txt[role=button]')) ev.target.click();
+
+function toggleSelect(key) {
+  selection.has(key) ? selection.delete(key) : selection.add(key);
+  anchorKey = key;
+  render();
+}
+
+// Shift-Klick: alle sichtbaren Einträge zwischen Ausgangspunkt und Ziel (in derselben Liste)
+function selectRange(item) {
+  const keys = $$('.item:not(.hidden)', item.closest('.list')).map(el => el.dataset.key);
+  const from = keys.indexOf(anchorKey);
+  const to = keys.indexOf(item.dataset.key);
+  if (from < 0) { toggleSelect(item.dataset.key); return; }
+  for (const k of keys.slice(Math.min(from, to), Math.max(from, to) + 1)) selection.add(k);
+  render();
+}
+
+async function openKey(key) {
+  try {
+    if (key.startsWith('t:')) await focusTab(Number(key.slice(2)));
+    else await send('openEntry', { entryId: key.slice(2) });
+  } catch (e) { fail(e); }
+}
+
+// Tastatur auf einem Eintrag: Enter öffnet, Leertaste wählt aus, ⇧+Leertaste wählt einen Bereich
+document.addEventListener('keydown', ev => {
+  if (!ev.target.matches('.txt[role=button]')) return;
+  const item = ev.target.closest('.item');
+  if (ev.key === 'Enter') openKey(item.dataset.key);
+  if (ev.key === ' ') {
+    ev.preventDefault();
+    ev.shiftKey ? selectRange(item) : toggleSelect(item.dataset.key);
+  }
 });
 
 document.addEventListener('keydown', ev => {

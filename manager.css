@@ -12,6 +12,7 @@
   --shadow: 0 1px 2px rgba(0,0,0,.04), 0 4px 16px rgba(0,0,0,.05);
   --shadow-lg: 0 12px 40px rgba(0,0,0,.18);
   --glass: rgba(245, 245, 247, .72);
+  --scroll-thumb: #8e8e93; /* ≥ 3:1 Kontrast zur Kartenfläche */
   --radius: 16px;
   --focus: #0071e3;
   color-scheme: light dark;
@@ -32,6 +33,7 @@
     --shadow: 0 0 0 1px rgba(255,255,255,.05);
     --shadow-lg: 0 12px 40px rgba(0,0,0,.6);
     --glass: rgba(22, 22, 24, .72);
+    --scroll-thumb: #7c7c80;
     color-scheme: dark;
   }
 }
@@ -94,12 +96,13 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round
 
 /* ───── Layout ───── */
 .layout {
-  display: grid; grid-template-columns: 320px 1fr; gap: 24px;
-  padding: 24px; align-items: start;
+  display: grid; grid-template-columns: 360px 1fr; gap: 28px;
+  padding: 28px; align-items: start;
 }
 .board {
   display: grid; gap: 20px;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+  gap: 28px;
   align-items: start;
 }
 
@@ -171,7 +174,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round
 /* ───── Listen ───── */
 .list {
   padding: 4px 8px 10px; min-height: 64px;
-  overflow-y: auto; max-height: 56vh;
+  overflow-y: auto; max-height: max(360px, calc(100vh - 300px));
 }
 .inbox .list { max-height: none; flex: 1; }
 .empty {
@@ -183,7 +186,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round
 .item {
   position: relative;
   display: flex; align-items: center; gap: 10px;
-  height: 40px; padding: 0 8px; border-radius: 9px;
+  height: 46px; padding: 0 10px; border-radius: 10px;
   cursor: default; user-select: none;
   transition: background .12s;
 }
@@ -226,7 +229,34 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round
 .inbox-head h2 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -0.022em; display: flex; align-items: center; gap: 8px; }
 .inbox-head h2 .n { color: var(--muted); font-weight: 400; }
 .inbox-head p { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
-.inbox-tools { display: flex; gap: 6px; margin-top: 10px; }
+.inbox-tools { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.inbox-tools .search-field { flex: 1; margin: 0; }
+
+/* ───── Suchfeld in den Karten ───── */
+.search-field {
+  display: flex; align-items: center; gap: 6px;
+  height: 30px; margin-top: 10px; padding: 0 10px;
+  border-radius: 8px; background: var(--hover); color: var(--muted);
+  cursor: text;
+}
+.search-field svg { width: 13px; height: 13px; flex: none; }
+.search-field input {
+  flex: 1; min-width: 0; height: 100%; border: 0; background: none; outline: none;
+  color: var(--text); font-size: 12px;
+}
+.search-field input::placeholder { color: var(--muted); }
+.search-field:focus-within { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent); }
+.search-field input:focus-visible { outline: none; }
+
+/* ───── Scrollleisten (schlank, passend zum Theme) ───── */
+:root { scrollbar-color: var(--scroll-thumb) transparent; }
+.list, .backups { scrollbar-width: thin; scrollbar-gutter: stable; }
+@supports not (scrollbar-color: auto) {
+  .list, .backups { scrollbar-width: auto; }
+  .list::-webkit-scrollbar, .backups::-webkit-scrollbar { width: 8px; }
+  .list::-webkit-scrollbar-thumb, .backups::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 8px; }
+  .list::-webkit-scrollbar-track, .backups::-webkit-scrollbar-track { background: transparent; }
+}
 
 /* Drag & Drop */
 .drop-line { height: 2px; margin: 1px 8px; border-radius: 2px; background: var(--accent); pointer-events: none; }

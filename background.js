@@ -9,8 +9,8 @@ const { api } = TB;
  * Zusätzlich: regelmäßige Sicherungskopien in „backups“.                     */
 
 const DEFAULT_SETTINGS = {
-  autoAssignNew: true,   // neue Tabs → Ziel-Bereich (★)
-  rulesForNew: true,     // Regeln auch auf neue Tabs anwenden
+  autoAssignNew: false,  // jeden neuen Tab → Ziel-Bereich (★), auch in anderen Fenstern
+  rulesForNew: false,    // Regeln auch auf neue Tabs anwenden
   useNativeGroups: true, // Browser-Tabgruppen (Name + Farbe in der Tableiste)
   lazyLoad: true         // Firefox: Tabs beim Einschalten erst bei Klick laden
 };
@@ -56,6 +56,13 @@ async function load() {
   const r = await api.storage.local.get('state');
   state = r.state || defaultState();
   state.settings = { ...DEFAULT_SETTINGS, ...(state.settings || {}) };
+  // v2: neue Tabs kommen standardmäßig nur noch über ihre Tabgruppe in einen Bereich
+  if ((state.settingsRev || 1) < 2) {
+    state.settings.autoAssignNew = false;
+    state.settings.rulesForNew = false;
+    state.settingsRev = 2;
+    await save();
+  }
   state.groups = (state.groups || []).map(g => ({ rules: [], entries: [], active: false, color: 'grey', ...g }));
   if (!r.state) await save();
   return state;
@@ -513,9 +520,10 @@ api.tabs.onCreated.addListener(tab => enqueue(async () => {
   const url = tabUrl(tab);
   let target = null, tentative = false;
   if (tab.groupId >= 0) target = await nativeOwner(tab.groupId, tab.id);       // in Browser-Gruppe geöffnet
-  if (!target && tab.openerTabId != null) {                                    // aus Tab eines Bereichs
-    target = findByTab(tab.openerTabId)?.group || null;
-    if (target && !TB.isRealUrl(url)) tentative = true; // leerer Tab: Regel darf beim ersten Laden noch greifen
+  if (!target && tab.openerTabId != null && TB.isRealUrl(url)) {             // Link aus einem Tab des Bereichs
+    const opener = findByTab(tab.openerTabId);                                   // (gleiches Fenster; ein leerer
+    const o = opener && await api.tabs.get(tab.openerTabId).catch(() => null);   //  neuer Tab zählt nicht)
+    if (o && o.windowId === tab.windowId) target = opener.group;
   }
   if (!target && state.settings.rulesForNew && TB.isRealUrl(url)) target = TB.findRuleGroup(state.groups, url, true);
   if (!target && state.settings.autoAssignNew) {
