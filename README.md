@@ -2,6 +2,24 @@
 
 Tab-Manager für **Chrome und Firefox** (Manifest V3, ein Code für beide).
 
+![Tab-Bereiche: links die unsortierten Tabs, rechts farbige Bereiche mit Ein/Aus-Schalter](docs/screenshot.png)
+
+## Download
+
+Fertige Pakete liegen unter **[Releases](../../releases)**:
+
+- **latest**: wird bei jeder Änderung auf `main` automatisch neu gebaut
+- **vX.Y.Z**: ein festes Release pro Versionsnummer (entsteht, sobald `version` in `manifest.json` erhöht wird)
+
+Jedes Release enthält zwei Dateien:
+
+| Datei | Für |
+|---|---|
+| `tab-bereiche-chrome-<version>.zip` | Chrome, Edge, Brave, Vivaldi, Opera |
+| `tab-bereiche-firefox-<version>.zip` | Firefox |
+
+Selbst bauen: `node scripts/build.mjs` (braucht Node 18+ und `zip`), danach liegen beide ZIPs in `dist/`.
+
 ## Installieren
 
 **Chrome / Edge / Brave**
