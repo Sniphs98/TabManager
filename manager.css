@@ -95,15 +95,17 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round
 .btn.primary .count { color: rgba(255,255,255,.75); }
 
 /* ───── Layout ───── */
-.layout {
-  display: grid; grid-template-columns: 360px 1fr; gap: 28px;
-  padding: 28px; align-items: start;
-}
+/* Mauerwerk: Spalten („lanes“), jede Karte landet in der gerade kürzesten Spalte.
+   (Natives CSS „grid-lanes“ gibt es bisher nur in Safari.) */
+.layout { padding: 24px; }
 .board {
-  display: grid; gap: 20px;
-  grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
-  gap: 28px;
-  align-items: start;
+  --lane-min: 360px; /* in manager.js gespiegelt */
+  --gap: 24px;
+  display: flex; align-items: flex-start; gap: var(--gap);
+}
+.lane {
+  flex: 1 1 0; min-width: 0;
+  display: flex; flex-direction: column; gap: var(--gap);
 }
 
 /* ───── Karten ───── */
@@ -115,7 +117,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round
   display: flex; flex-direction: column;
   transition: box-shadow .2s, transform .2s, opacity .2s;
 }
-.inbox { position: sticky; top: 80px; max-height: calc(100vh - 104px); }
+.inbox { background: color-mix(in srgb, var(--surface) 70%, var(--bg)); box-shadow: var(--shadow), inset 0 0 0 1px var(--line); }
 
 .card-head {
   position: relative;
@@ -174,9 +176,9 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round
 /* ───── Listen ───── */
 .list {
   padding: 4px 8px 10px; min-height: 64px;
-  overflow-y: auto; max-height: max(360px, calc(100vh - 300px));
+  /* lange Bereiche (z. B. 1000+ Tabs) scrollen innen, statt die Seite zu sprengen */
+  overflow-y: auto; max-height: clamp(240px, 58vh, 560px);
 }
-.inbox .list { max-height: none; flex: 1; }
 .empty {
   margin: 6px 4px; padding: 16px; border-radius: 10px;
   border: 1.5px dashed var(--line); color: var(--faint); text-align: center; font-size: 12px;
@@ -261,8 +263,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round
 /* Drag & Drop */
 .drop-line { height: 2px; margin: 1px 8px; border-radius: 2px; background: var(--accent); pointer-events: none; }
 .inbox.drop-target, .card.drop-target { box-shadow: 0 0 0 2px var(--accent), var(--shadow); }
-.card.drop-before { box-shadow: -4px 0 0 0 var(--accent), var(--shadow); }
-.card.drop-after { box-shadow: 4px 0 0 0 var(--accent), var(--shadow); }
+.card.drop-before { box-shadow: 0 -4px 0 0 var(--accent), var(--shadow); }
+.card.drop-after { box-shadow: 0 4px 0 0 var(--accent), var(--shadow); }
 .card.dragging-card { opacity: .4; }
 
 /* ───── Auswahlleiste ───── */
@@ -330,8 +332,7 @@ code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11px; 
 .backups .empty-b { padding: 14px; color: var(--muted); text-align: center; }
 
 @media (max-width: 860px) {
-  .layout { grid-template-columns: 1fr; padding: 16px; }
-  .inbox { position: static; max-height: 50vh; }
+  .layout { padding: 16px; }
   .topbar { padding: 0 16px; gap: 10px; }
   .brand span { display: none; }
   #btn-add { display: none; }
