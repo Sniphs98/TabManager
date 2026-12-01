@@ -62,6 +62,10 @@
           <input name="openLimit" type="number" min="1" max="500" step="1" value="10" aria-label="Anzahl">
           <span class="open-unit">Tabs</span>
         </div>
+        <label class="rolling-row">
+          <input type="checkbox" name="rolling" class="toggle" role="switch" switch>
+          <span><b>Rollendes Fenster</b> – immer nur diese Anzahl offen halten. Kommt ein neuer Tab dazu, wird der älteste offene gespeichert und geschlossen (angepinnte und der gerade angezeigte nie).</span>
+        </label>
         <small>Bei großen Bereichen (z. B. 1000 YouTube-Tabs) öffnet der Schalter so nur einen Teil, der Rest bleibt gespeichert. „Neueste“ = zuletzt in den Bereich gekommen. Mit 📌 angepinnte Tabs öffnen immer zusätzlich.</small>
       </div>
       <div class="sheet-actions">

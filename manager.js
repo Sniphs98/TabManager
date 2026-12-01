@@ -273,15 +273,19 @@ function renderBoard(tabById) {
       finally { toggle.disabled = false; }
     });
 
+    const rolling = !!g.openLimit && g.openOrder !== 'oldest' && g.rolling !== false;
     const sub = [];
     sub.push(h('span', { class: 'grow' },
       g.entries.length ? `${plural(g.entries.length, 'Tab', 'Tabs')}${live ? ` · ${live} offen` : ''}` : 'Leer',
-      g.openLimit ? h('span', { class: 'chip', title: 'Der Schalter öffnet nur diese Tabs (plus angepinnte)' }, `öffnet ${g.openLimit} ${g.openOrder === 'oldest' ? 'älteste' : 'neueste'}`) : null,
+      g.openLimit ? (rolling
+        ? h('span', { class: 'chip', title: 'Rollendes Fenster: Es bleiben immer nur so viele offen (plus angepinnte), ältere werden gespeichert' }, `↻ ${g.openLimit} neueste offen`)
+        : h('span', { class: 'chip', title: 'Der Schalter öffnet nur diese Tabs (plus angepinnte)' }, `öffnet ${g.openLimit} ${g.openOrder === 'oldest' ? 'älteste' : 'neueste'}`)) : null,
       g.rules.length ? h('span', {}, '  ', ...g.rules.slice(0, 3).map(r => h('span', { class: 'chip' }, r)), g.rules.length > 3 ? h('span', { class: 'chip' }, '+' + (g.rules.length - 3)) : null) : null
     ));
     if (g.active && sleeping) {
       if (g.openLimit) {
-        const more = Math.min(g.openLimit, g.entries.filter(e => e.tabId == null && !e.pin).length);
+        // beim rollenden Fenster kein „Weitere öffnen“ – die würden sofort wieder geschlossen
+        const more = rolling ? 0 : Math.min(g.openLimit, g.entries.filter(e => e.tabId == null && !e.pin).length);
         if (more) sub.push(h('button', { class: 'btn small', onclick: () => send('openMore', { groupId: g.id }).catch(fail) }, `Weitere ${more} öffnen`));
       } else {
         sub.push(h('button', { class: 'btn small', onclick: () => send('activate', { groupId: g.id }).catch(fail) }, sleeping + ' öffnen'));
@@ -634,6 +638,7 @@ function syncOpenRow() {
   const all = form.openMode.value === 'all';
   form.openLimit.hidden = all;
   $('.open-unit', form).hidden = all;
+  $('.rolling-row', form).hidden = form.openMode.value !== 'newest'; // nur bei „die neuesten“ sinnvoll
 }
 $('#form-edit').openMode.addEventListener('change', syncOpenRow);
 
@@ -649,6 +654,7 @@ function openEdit(groupId) {
   $$('input[name=color]', form).forEach(r => (r.checked = r.value === color));
   form.openMode.value = g && g.openLimit ? (g.openOrder || 'newest') : 'all';
   form.openLimit.value = (g && g.openLimit) || 10;
+  form.rolling.checked = !g || g.rolling !== false; // Standard: an
   syncOpenRow();
   $('#btn-delete').hidden = !g;
   $('#dlg-edit').showModal();
@@ -667,7 +673,8 @@ $('#dlg-edit').addEventListener('close', async () => {
     color: (form.querySelector('input[name=color]:checked') || {}).value || 'grey',
     rules: form.rules.value.split(/\n|,/).map(s => s.trim()).filter(Boolean),
     openLimit: form.openMode.value === 'all' ? 0 : Math.min(500, Math.max(1, Math.round(Number(form.openLimit.value) || 10))),
-    openOrder: form.openMode.value === 'oldest' ? 'oldest' : 'newest'
+    openOrder: form.openMode.value === 'oldest' ? 'oldest' : 'newest',
+    rolling: form.rolling.checked
   };
   try {
     if (editingId) await send('updateGroup', { groupId: editingId, patch: data });
