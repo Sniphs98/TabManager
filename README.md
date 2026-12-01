@@ -35,19 +35,24 @@ Selbst bauen: `node scripts/build.mjs` (braucht Node 18+ und `zip`), danach lieg
 ## So funktioniert's
 
 - **Unsortiert** (links): alle offenen Tabs, die noch keinem Bereich gehören.
-- **Bereiche** (rechts): farbige Karten. Tabs per Drag & Drop hineinziehen oder mehrere auswählen
-  (Kreis links am Tab bzw. Strg/Cmd-Klick) und unten in der Leiste den Ziel-Bereich wählen.
+  **Klick** wählt einen Tab aus, **⇧-Klick** wählt alles bis dorthin, **Strg/Cmd-Klick** fügt einzelne hinzu,
+  **Doppelklick** springt zum Tab.
+- **Bereiche** (rechts): farbige Karten. Tabs per Drag & Drop hineinziehen oder auswählen und
+  unten in der Leiste den Ziel-Bereich wählen.
+- **Suche**: oben über alles, zusätzlich ein eigenes Suchfeld in jeder Karte (Esc leert es).
+  „Alle“ in *Unsortiert* wählt nur die gerade gefundenen Tabs aus.
 - **Schalter** am Bereich:
   - **aus** → die Tabs des Bereichs werden gespeichert und geschlossen
   - **an** → die gespeicherten Tabs werden wieder geöffnet (als Browser-Tabgruppe mit Name und Farbe)
 - Ein Tab, den du in einen **ausgeschalteten** Bereich ziehst, wird gespeichert und geschlossen.
-- **★ Ziel für neue Tabs**: Neue Tabs landen im Bereich mit ★ (automatisch der zuletzt eingeschaltete).
-  Tabs, die aus einem Tab eines Bereichs geöffnet werden, bleiben in diesem Bereich.
-  Ziehst du einen Tab in der Tableiste in die Tabgruppe eines Bereichs, wandert er auch im Manager dorthin.
+- **Neue Tabs** kommen nur in einen Bereich, wenn sie **in dessen Tabgruppe** entstehen:
+  „Neuer Tab in Gruppe“, ein Link aus einem Tab der Gruppe, oder du ziehst den Tab in der Tableiste
+  in die Gruppe. Ein neuer Tab in einem anderen Fenster bleibt unsortiert.
+  Unter ⚙ lässt sich zusätzlich einschalten, dass *jeder* neue Tab im Bereich mit ★ landet
+  bzw. dass Regeln auch für neue Tabs gelten.
 - **Regeln** (Bereich → `···`): z. B. `youtube.com`. **Automatisch sortieren** sortiert alle passenden
-  unsortierten Tabs auf einmal ein. Neue Tabs mit passender Adresse landen automatisch im
-  passenden *eingeschalteten* Bereich.
-- Klick auf einen Tab: offener Tab → hinspringen; gespeicherter Tab → öffnen.
+  unsortierten Tabs auf einmal ein.
+- Klick auf einen Tab in einem Bereich: offener Tab → hinspringen; gespeicherter Tab → öffnen.
 - Bereiche umsortieren: am Titel ziehen.
 
 ## Datensicherheit
