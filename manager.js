@@ -13,8 +13,21 @@ let dragging = false;
 let renderPending = false;
 let editingId = null;
 
-const ICON_X = '<svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg>';
-const ICON_EDIT = '<svg viewBox="0 0 20 20"><circle cx="4.5" cy="10" r="1.1"/><circle cx="10" cy="10" r="1.1"/><circle cx="15.5" cy="10" r="1.1"/></svg>';
+// Icons direkt als SVG-Elemente erzeugen (kein HTML-String)
+const SVG_NS = 'http://www.w3.org/2000/svg';
+function svg(viewBox, shapes) {
+  const el = document.createElementNS(SVG_NS, 'svg');
+  el.setAttribute('viewBox', viewBox);
+  el.setAttribute('aria-hidden', 'true');
+  for (const [tag, attrs] of shapes) {
+    const s = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) s.setAttribute(k, v);
+    el.append(s);
+  }
+  return el;
+}
+const iconX = () => svg('0 0 12 12', [['path', { d: 'M2.5 2.5l7 7M9.5 2.5l-7 7' }]]);
+const iconMore = () => svg('0 0 20 20', [4.5, 10, 15.5].map(cx => ['circle', { cx, cy: 10, r: 1.1 }]));
 
 /* ───────── Hilfen ───────── */
 
@@ -23,7 +36,6 @@ function h(tag, attrs = {}, ...children) {
   for (const [k, v] of Object.entries(attrs)) {
     if (v == null || v === false) continue;
     if (k === 'class') el.className = v;
-    else if (k === 'html') el.innerHTML = v;
     else if (k === 'style') el.style.cssText = v;
     else if (k === 'dataset') Object.assign(el.dataset, v);
     else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
@@ -131,7 +143,7 @@ function itemEl({ key, title, url, fav, sleeping, pinned }) {
       h('div', { class: 't' }, title || url || 'Neuer Tab'),
       h('div', { class: 'u' }, pinned ? '📌 ' : '', TB.hostOf(url))),
     h('span', { class: 'state', title: sleeping ? 'Gespeichert (nicht geöffnet)' : 'Geöffnet' }),
-    h('button', { class: 'x', type: 'button', title: key.startsWith('t:') ? 'Tab schließen' : 'Aus Bereich entfernen', 'aria-label': `${key.startsWith('t:') ? 'Tab schließen' : 'Aus Bereich entfernen'}: ${title || url}`, html: ICON_X })
+    h('button', { class: 'x', type: 'button', title: key.startsWith('t:') ? 'Tab schließen' : 'Aus Bereich entfernen', 'aria-label': `${key.startsWith('t:') ? 'Tab schließen' : 'Aus Bereich entfernen'}: ${title || url}` }, iconX())
   );
   return el;
 }
@@ -218,7 +230,7 @@ function renderBoard(tabById) {
             title: isFocus ? 'Neue Tabs landen hier' : 'Neue Tabs hier einsortieren',
             onclick: () => send('setFocus', { groupId: g.id }).catch(fail)
           }, h('span', { 'aria-hidden': 'true' }, isFocus ? '★' : '☆')) : null,
-          h('button', { class: 'ghost-btn', type: 'button', title: 'Bearbeiten', 'aria-label': `${g.name} bearbeiten`, html: ICON_EDIT, onclick: () => openEdit(g.id) }),
+          h('button', { class: 'ghost-btn', type: 'button', title: 'Bearbeiten', 'aria-label': `${g.name} bearbeiten`, onclick: () => openEdit(g.id) }, iconMore()),
           toggle
         ),
         h('div', { class: 'card-sub' }, sub)

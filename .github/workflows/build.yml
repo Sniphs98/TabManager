@@ -1,0 +1,73 @@
+name: Erweiterung bauen
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write # für das „latest“-Release
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: ZIPs bauen (Chrome + Firefox)
+        run: node scripts/build.mjs
+
+      - name: Firefox-Paket prüfen (web-ext lint)
+        run: npx --yes web-ext@8 lint --source-dir dist/firefox --self-hosted
+
+      - name: Version lesen
+        id: meta
+        run: echo "version=$(node -p "require('./manifest.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Als Artefakt hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: tab-bereiche-${{ steps.meta.outputs.version }}
+          path: dist/*.zip
+
+      # Bei jeder Änderung auf main: Release „latest“ mit den beiden ZIPs neu anlegen
+      - name: Release „latest“ aktualisieren
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest dist/*.zip \
+            --target "$GITHUB_SHA" \
+            --title "Tab-Bereiche $VERSION (aktueller Stand von main)" \
+            --notes "Automatisch gebaut aus ${GITHUB_SHA::7}.
+
+          - **Chrome / Edge / Brave:** \`tab-bereiche-chrome-$VERSION.zip\` entpacken → \`chrome://extensions\` → Entwicklermodus → *Entpackte Erweiterung laden*
+          - **Firefox:** \`about:debugging#/runtime/this-firefox\` → *Temporäres Add-on laden…* → \`tab-bereiche-firefox-$VERSION.zip\` auswählen" \
+            --prerelease
+
+      # Neue Versionsnummer im manifest.json → zusätzlich ein festes Release „vX.Y.Z“
+      - name: Versions-Release anlegen (falls neu)
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "Release v$VERSION gibt es schon – nur „latest“ wurde aktualisiert."
+          else
+            gh release create "v$VERSION" dist/*.zip \
+              --target "$GITHUB_SHA" \
+              --title "Tab-Bereiche $VERSION" \
+              --generate-notes
+          fi
