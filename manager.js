@@ -109,6 +109,12 @@ function searchField(scope, label) {
     svg('0 0 20 20', [['circle', { cx: 8.5, cy: 8.5, r: 5.5 }], ['path', { d: 'M13 13l4 4' }]]), input);
 }
 
+// Suchfeld erst ab 7 Tabs (oder solange darin etwas gesucht wird) – kleine Karten bleiben ruhig
+const SEARCH_MIN = 7;
+function showSearch(scope, count) {
+  return count >= SEARCH_MIN || !!filters.get(scope);
+}
+
 // „Keine Treffer“, wenn die Suche alles ausblendet
 function updateNoHits(zone) {
   const list = $('.list', zone);
@@ -196,8 +202,11 @@ function itemEl({ key, title, url, fav, sleeping, pinned, scope }) {
   return el;
 }
 
+// „Unsortiert“ ist die erste Karte im Mauerwerk (oben links), kein eigener Spaltenstreifen mehr
+const inboxEl = h('section', { id: 'unsorted', class: 'inbox', 'aria-label': 'Unsortierte Tabs' });
+
 function renderInbox() {
-  const box = $('#unsorted');
+  const box = inboxEl;
   const list = unsortedTabs();
   const windows = [...new Set(list.map(t => t.windowId))];
   const allSel = list.length > 0 && list.every(t => selection.has('t:' + t.id));
@@ -216,7 +225,7 @@ function renderInbox() {
       h('h2', {}, 'Unsortiert', h('span', { class: 'n' }, list.length)),
       h('p', {}, 'Klick wählt aus, ⇧-Klick wählt einen Bereich, Doppelklick zeigt den Tab. Dann ziehen oder unten verschieben.'),
       list.length ? h('div', { class: 'inbox-tools' },
-        searchField('inbox', 'Unsortierte Tabs durchsuchen'),
+        showSearch('inbox', list.length) ? searchField('inbox', 'Unsortierte Tabs durchsuchen') : h('span', { class: 'spacer' }),
         h('button', { class: 'btn small', onclick: () => {
           // nur die sichtbaren (gefilterten) Tabs
           const keys = $$('#unsorted .item:not(.hidden)').map(el => el.dataset.key);
@@ -288,14 +297,42 @@ function renderBoard(tabById) {
           toggle
         ),
         h('div', { class: 'card-sub' }, sub),
-        g.entries.length ? searchField(g.id, `${g.name} durchsuchen`) : null
+        showSearch(g.id, g.entries.length) ? searchField(g.id, `${g.name} durchsuchen`) : null
       ),
       listEl
     );
   });
-  board.replaceChildren(...cards);
+  layoutLanes(board, [inboxEl, ...cards]);
   for (const card of cards) updateNoHits(card);
 }
+
+/* Mauerwerk-Layout: Karten der Reihe nach jeweils in die kürzeste Spalte.
+   Lesereihenfolge bleibt die Reihenfolge der Bereiche (wird nur auf Spalten verteilt). */
+function laneCount(board) {
+  const css = getComputedStyle(board);
+  const min = parseFloat(css.getPropertyValue('--lane-min')) || 360;
+  const gap = parseFloat(css.getPropertyValue('--gap')) || 24;
+  return Math.max(1, Math.floor((board.clientWidth + gap) / (min + gap)));
+}
+
+function layoutLanes(board, cards) {
+  const n = laneCount(board);
+  const lanes = Array.from({ length: n }, () => h('div', { class: 'lane' }));
+  board.replaceChildren(...lanes);
+  board.dataset.lanes = n;
+  for (const card of cards) {
+    // Höhe direkt messen (bei ~10 Karten unkritisch)
+    let target = lanes[0];
+    for (const lane of lanes) if (lane.offsetHeight < target.offsetHeight) target = lane;
+    target.append(card);
+  }
+}
+
+// Bei Größenänderung nur neu verteilen, wenn sich die Spaltenzahl ändert
+new ResizeObserver(() => {
+  const board = $('#board');
+  if (state && Number(board.dataset.lanes) !== laneCount(board)) scheduleRender();
+}).observe($('#board'));
 
 function renderAutosortBtn() {
   const btn = $('#btn-autosort');
@@ -490,7 +527,7 @@ document.addEventListener('dragover', ev => {
     if (!card || card.dataset.group === dragKeys[0].slice(2)) return;
     ev.preventDefault();
     const r = card.getBoundingClientRect();
-    card.classList.add(ev.clientX < r.left + r.width / 2 ? 'drop-before' : 'drop-after');
+    card.classList.add(ev.clientY < r.top + r.height / 2 ? 'drop-before' : 'drop-after');
     return;
   }
   const zone = ev.target.closest('.card, .inbox');
