@@ -1,0 +1,630 @@
+/* Tab-Bereiche – Verwaltungsseite */
+'use strict';
+const { api, COLORS } = TB;
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+
+let state = null;          // Bereiche (aus storage.local, geschrieben nur vom Hintergrund)
+let tabs = [];             // alle offenen Browser-Tabs
+let selection = new Set(); // "t:<tabId>" (unsortiert) oder "e:<entryId>" (Eintrag)
+let query = '';
+let dragKeys = [];
+let dragging = false;
+let renderPending = false;
+let editingId = null;
+
+const ICON_X = '<svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg>';
+const ICON_EDIT = '<svg viewBox="0 0 20 20"><circle cx="4.5" cy="10" r="1.1"/><circle cx="10" cy="10" r="1.1"/><circle cx="15.5" cy="10" r="1.1"/></svg>';
+
+/* ───────── Hilfen ───────── */
+
+function h(tag, attrs = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'html') el.innerHTML = v;
+    else if (k === 'style') el.style.cssText = v;
+    else if (k === 'dataset') Object.assign(el.dataset, v);
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of children.flat()) if (c != null && c !== false) el.append(c.nodeType ? c : document.createTextNode(String(c)));
+  return el;
+}
+
+async function send(type, payload = {}) {
+  const r = await api.runtime.sendMessage({ type, ...payload });
+  if (!r || !r.ok) throw new Error((r && r.error) || 'Unbekannter Fehler');
+  return r.result;
+}
+
+let toastTimer;
+function toast(msg, isError) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.className = 'toast' + (isError ? ' error' : '');
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.hidden = true), isError ? 5000 : 2600);
+}
+const fail = e => toast(e.message || String(e), true);
+
+function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+const urlOf = t => t.url || t.pendingUrl || '';
+
+function favicon(url, iconUrl) {
+  let src = '';
+  if (iconUrl && /^(https?:|data:image)/.test(iconUrl)) src = iconUrl;
+  else if (!TB.IS_FIREFOX && /^https?:/.test(url)) src = `${api.runtime.getURL('/_favicon/')}?pageUrl=${encodeURIComponent(url)}&size=32`;
+  const letter = () => h('span', { class: 'fav letter' }, (TB.hostOf(url)[0] || '•').toUpperCase());
+  if (!src) return letter();
+  const img = h('img', { class: 'fav', src, alt: '', loading: 'lazy' });
+  img.addEventListener('error', () => img.replaceWith(letter()), { once: true });
+  return img;
+}
+
+function matchesQuery(title, url) {
+  if (!query) return true;
+  return (title + ' ' + url).toLowerCase().includes(query);
+}
+
+/* ───────── Rendern ───────── */
+
+function scheduleRender() {
+  if (renderPending) return;
+  renderPending = true;
+  requestAnimationFrame(() => {
+    if (dragging) return; // nach dem Ziehen
+    renderPending = false;
+    render();
+  });
+}
+
+function unsortedTabs() {
+  const assigned = new Set();
+  for (const g of state.groups) for (const e of g.entries) if (e.tabId != null) assigned.add(e.tabId);
+  return tabs.filter(t => !assigned.has(t.id) && !t.incognito && !TB.isManagerUrl(urlOf(t)));
+}
+
+function render() {
+  if (!state) return;
+  const scroll = new Map($$('[data-scroll]').map(el => [el.dataset.scroll, el.scrollTop]));
+  const refocus = focusSelector();
+  const tabById = new Map(tabs.map(t => [t.id, t]));
+
+  // ungültige Auswahl entfernen
+  const valid = new Set([...tabs.map(t => 't:' + t.id), ...state.groups.flatMap(g => g.entries.map(e => 'e:' + e.id))]);
+  for (const k of selection) if (!valid.has(k)) selection.delete(k);
+
+  renderInbox();
+  renderBoard(tabById);
+  renderSelbar();
+  renderAutosortBtn();
+
+  for (const [k, top] of scroll) { const el = $(`[data-scroll="${k}"]`); if (el) el.scrollTop = top; }
+  document.body.classList.toggle('has-selection', selection.size > 0);
+  if (refocus) { const el = $(refocus); if (el) el.focus({ preventScroll: true }); }
+}
+
+// Fokus über das Neuzeichnen hinweg behalten (Tastaturbedienung)
+function focusSelector() {
+  const el = document.activeElement;
+  if (!el || el === document.body || el.closest('dialog, .topbar')) return null;
+  const cls = [...el.classList].find(c => ['txt', 'sel', 'x', 'toggle', 'star', 'ghost-btn', 'btn'].includes(c));
+  if (!cls) return null;
+  const item = el.closest('[data-key]');
+  if (item) return `[data-key="${CSS.escape(item.dataset.key)}"] .${cls}`;
+  const card = el.closest('[data-group]');
+  if (card) return `.card[data-group="${CSS.escape(card.dataset.group)}"] .${cls}`;
+  return null;
+}
+
+function itemEl({ key, title, url, fav, sleeping, pinned }) {
+  const el = h('div', {
+    class: 'item' + (sleeping ? ' sleeping' : '') + (selection.has(key) ? ' selected' : '') + (matchesQuery(title, url) ? '' : ' hidden'),
+    draggable: 'true', dataset: { key }, title: title + '\n' + url
+  },
+    h('input', { type: 'checkbox', class: 'sel', checked: selection.has(key), 'aria-label': `„${title || url}“ auswählen` }),
+    favicon(url, fav),
+    h('div', { class: 'txt', role: 'button', tabindex: '0', 'aria-label': `${title || url || 'Neuer Tab'}, ${sleeping ? 'gespeichert, öffnen' : 'geöffnet, anzeigen'}` },
+      h('div', { class: 't' }, title || url || 'Neuer Tab'),
+      h('div', { class: 'u' }, pinned ? '📌 ' : '', TB.hostOf(url))),
+    h('span', { class: 'state', title: sleeping ? 'Gespeichert (nicht geöffnet)' : 'Geöffnet' }),
+    h('button', { class: 'x', type: 'button', title: key.startsWith('t:') ? 'Tab schließen' : 'Aus Bereich entfernen', 'aria-label': `${key.startsWith('t:') ? 'Tab schließen' : 'Aus Bereich entfernen'}: ${title || url}`, html: ICON_X })
+  );
+  return el;
+}
+
+function renderInbox() {
+  const box = $('#unsorted');
+  const list = unsortedTabs();
+  const windows = [...new Set(list.map(t => t.windowId))];
+  const allSel = list.length > 0 && list.every(t => selection.has('t:' + t.id));
+
+  const listEl = h('div', { class: 'list', dataset: { scroll: 'inbox' } });
+  if (!list.length) listEl.append(h('div', { class: 'empty' }, 'Alles sortiert ✓'));
+  windows.forEach((w, i) => {
+    if (windows.length > 1) listEl.append(h('div', { class: 'win-label' }, 'Fenster ' + (i + 1)));
+    for (const t of list.filter(t => t.windowId === w)) {
+      listEl.append(itemEl({ key: 't:' + t.id, title: t.title, url: urlOf(t), fav: t.favIconUrl, pinned: t.pinned }));
+    }
+  });
+
+  box.replaceChildren(
+    h('div', { class: 'inbox-head' },
+      h('h2', {}, 'Unsortiert', h('span', { class: 'n' }, list.length)),
+      h('p', {}, 'Offene Tabs ohne Bereich. Ziehen oder auswählen und verschieben.'),
+      list.length ? h('div', { class: 'inbox-tools' },
+        h('button', { class: 'btn small', onclick: () => {
+          for (const t of list) allSel ? selection.delete('t:' + t.id) : selection.add('t:' + t.id);
+          render();
+        } }, allSel ? 'Auswahl aufheben' : 'Alle auswählen')
+      ) : null
+    ),
+    listEl
+  );
+}
+
+function renderBoard(tabById) {
+  const board = $('#board');
+  const cards = state.groups.map(g => {
+    const color = (COLORS[g.color] || COLORS.grey).hex;
+    const live = g.entries.filter(e => e.tabId != null).length;
+    const sleeping = g.entries.length - live;
+    const isFocus = state.focusGroupId === g.id && g.active;
+
+    const toggle = h('input', {
+      type: 'checkbox', class: 'toggle', role: 'switch', switch: true, checked: g.active,
+      'aria-label': `Bereich ${g.name} eingeschaltet`,
+      title: g.active ? 'Ausschalten (Tabs schließen & speichern)' : 'Einschalten (Tabs öffnen)'
+    });
+    toggle.addEventListener('change', async () => {
+      toggle.disabled = true;
+      try { await send(toggle.checked ? 'activate' : 'deactivate', { groupId: g.id }); }
+      catch (e) { fail(e); toggle.checked = !toggle.checked; }
+      finally { toggle.disabled = false; }
+    });
+
+    const sub = [];
+    sub.push(h('span', { class: 'grow' },
+      g.entries.length ? `${plural(g.entries.length, 'Tab', 'Tabs')}${live ? ` · ${live} offen` : ''}` : 'Leer',
+      g.rules.length ? h('span', {}, '  ', ...g.rules.slice(0, 3).map(r => h('span', { class: 'chip' }, r)), g.rules.length > 3 ? h('span', { class: 'chip' }, '+' + (g.rules.length - 3)) : null) : null
+    ));
+    if (g.active && sleeping) {
+      sub.push(h('button', { class: 'btn small', onclick: () => send('activate', { groupId: g.id }).catch(fail) }, sleeping + ' öffnen'));
+    }
+
+    const listEl = h('div', { class: 'list', dataset: { scroll: g.id } });
+    if (!g.entries.length) listEl.append(h('div', { class: 'empty' }, 'Tabs hierher ziehen'));
+    for (const e of g.entries) {
+      const t = e.tabId != null ? tabById.get(e.tabId) : null;
+      listEl.append(itemEl({
+        key: 'e:' + e.id,
+        title: (t && t.title) || e.title,
+        url: (t && urlOf(t) && urlOf(t) !== 'about:blank') ? urlOf(t) : e.url,
+        fav: (t && t.favIconUrl) || e.favIconUrl,
+        sleeping: e.tabId == null
+      }));
+    }
+
+    return h('section', { class: 'card' + (g.active ? '' : ' off'), style: `--c:${color}`, dataset: { group: g.id }, 'aria-labelledby': 'title-' + g.id },
+      h('header', { class: 'card-head' },
+        h('div', { class: 'head-row' },
+          h('h2', { class: 'card-title', id: 'title-' + g.id, draggable: 'true', title: 'Ziehen zum Umsortieren' }, h('span', { class: 'dot', 'aria-hidden': 'true' }), g.name),
+          g.active ? h('button', {
+            class: 'ghost-btn star' + (isFocus ? ' on' : ''), type: 'button', 'aria-pressed': String(isFocus),
+            'aria-label': `Neue Tabs in ${g.name} einsortieren`,
+            title: isFocus ? 'Neue Tabs landen hier' : 'Neue Tabs hier einsortieren',
+            onclick: () => send('setFocus', { groupId: g.id }).catch(fail)
+          }, h('span', { 'aria-hidden': 'true' }, isFocus ? '★' : '☆')) : null,
+          h('button', { class: 'ghost-btn', type: 'button', title: 'Bearbeiten', 'aria-label': `${g.name} bearbeiten`, html: ICON_EDIT, onclick: () => openEdit(g.id) }),
+          toggle
+        ),
+        h('div', { class: 'card-sub' }, sub)
+      ),
+      listEl
+    );
+  });
+  board.replaceChildren(...cards);
+}
+
+function renderAutosortBtn() {
+  const btn = $('#btn-autosort');
+  const n = unsortedTabs().filter(t => !t.pinned && TB.findRuleGroup(state.groups, urlOf(t), false)).length;
+  btn.disabled = n === 0;
+  btn.replaceChildren('Automatisch sortieren', n ? h('span', { class: 'count' }, n) : '');
+  btn.title = n ? `${plural(n, 'offener Tab passt', 'offene Tabs passen')} zu den Regeln deiner Bereiche` : 'Keine unsortierten Tabs passen zu den Regeln';
+}
+
+function renderSelbar() {
+  const bar = $('#selbar');
+  if (!selection.size) { bar.hidden = true; return; }
+  const hasEntries = [...selection].some(k => k.startsWith('e:'));
+  bar.hidden = false;
+  bar.replaceChildren(
+    h('span', { class: 'label' }, plural(selection.size, 'Tab', 'Tabs')),
+    ...state.groups.map(g => h('button', { class: 'btn small', onclick: () => moveSelection(g.id) },
+      h('span', { class: 'sw', style: `background:${(COLORS[g.color] || COLORS.grey).hex}` }), g.name)),
+    hasEntries ? h('button', { class: 'btn small', onclick: () => moveSelection(null) }, 'Unsortiert') : null,
+    h('span', { class: 'sep' }),
+    h('button', { class: 'btn small', style: 'color:var(--danger)', onclick: closeSelection }, 'Schließen'),
+    h('button', { class: 'btn small', onclick: () => { selection.clear(); render(); } }, 'Abbrechen')
+  );
+}
+
+/* ───────── Aktionen ───────── */
+
+function splitKeys(keys) {
+  return {
+    tabIds: keys.filter(k => k.startsWith('t:')).map(k => Number(k.slice(2))),
+    entryIds: keys.filter(k => k.startsWith('e:')).map(k => k.slice(2))
+  };
+}
+
+async function moveKeys(keys, groupId, beforeId) {
+  const { tabIds, entryIds } = splitKeys(keys);
+  if (groupId) {
+    if (tabIds.length) await send('assign', { tabIds, groupId, beforeId });
+    if (entryIds.length) await send('moveEntries', { entryIds, groupId, beforeId });
+  } else if (entryIds.length) {
+    await send('moveEntries', { entryIds, groupId: null });
+  }
+}
+
+async function moveSelection(groupId) {
+  const keys = [...selection];
+  selection.clear();
+  try { await moveKeys(keys, groupId, null); } catch (e) { fail(e); }
+  render();
+}
+
+async function closeSelection() {
+  const { tabIds, entryIds } = splitKeys([...selection]);
+  const n = tabIds.length + entryIds.length;
+  if (n > 5 && !confirm(`${n} Tabs schließen bzw. aus den Bereichen entfernen?`)) return;
+  selection.clear();
+  try {
+    if (tabIds.length) await api.tabs.remove(tabIds);
+    if (entryIds.length) await send('removeEntries', { entryIds });
+  } catch (e) { fail(e); }
+  render();
+}
+
+async function focusTab(id) {
+  const t = await api.tabs.get(id).catch(() => null);
+  if (!t) return;
+  await api.tabs.update(id, { active: true });
+  await api.windows.update(t.windowId, { focused: true });
+}
+
+/* Klicks (delegiert) */
+document.addEventListener('click', async ev => {
+  const item = ev.target.closest('.item');
+  if (!item) return;
+  const key = item.dataset.key;
+  const id = key.slice(2);
+
+  if (ev.target.closest('.sel') || ev.metaKey || ev.ctrlKey || ev.shiftKey) {
+    if (!ev.target.closest('.sel')) ev.preventDefault();
+    selection.has(key) ? selection.delete(key) : selection.add(key);
+    render();
+    return;
+  }
+  try {
+    if (ev.target.closest('.x')) {
+      if (key.startsWith('t:')) await api.tabs.remove(Number(id));
+      else await send('removeEntries', { entryIds: [id] });
+      return;
+    }
+    if (key.startsWith('t:')) await focusTab(Number(id));
+    else await send('openEntry', { entryId: id });
+  } catch (e) { fail(e); }
+});
+
+// Tastatur: Enter/Leertaste auf dem Tab-Eintrag öffnet ihn (wie ein Button)
+document.addEventListener('keydown', ev => {
+  if (ev.key === 'Enter' && ev.target.matches('.txt[role=button]')) ev.target.click();
+  if (ev.key === ' ' && ev.target.matches('.txt[role=button]')) ev.preventDefault();
+});
+document.addEventListener('keyup', ev => {
+  if (ev.key === ' ' && ev.target.matches('.txt[role=button]')) ev.target.click();
+});
+
+document.addEventListener('keydown', ev => {
+  if (ev.key === 'Escape' && selection.size && !document.querySelector('dialog[open]')) { selection.clear(); render(); }
+  if ((ev.key === 'f' || ev.key === 'k') && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); $('#search').focus(); }
+});
+
+/* ───────── Drag & Drop ───────── */
+
+const dropLine = h('div', { class: 'drop-line' });
+
+function clearDropUI() {
+  dropLine.remove();
+  $$('.drop-target, .drop-before, .drop-after').forEach(el => el.classList.remove('drop-target', 'drop-before', 'drop-after'));
+}
+function itemBefore(list, y) {
+  for (const el of $$('.item:not(.ghost):not(.hidden)', list)) {
+    const r = el.getBoundingClientRect();
+    if (y < r.top + r.height / 2) return el;
+  }
+  return null;
+}
+
+document.addEventListener('dragstart', ev => {
+  const title = ev.target.closest && ev.target.closest('.card-title');
+  const item = ev.target.closest && ev.target.closest('.item');
+  if (title) {
+    dragKeys = ['g:' + title.closest('.card').dataset.group];
+    title.closest('.card').classList.add('dragging-card');
+  } else if (item) {
+    const k = item.dataset.key;
+    dragKeys = selection.has(k) ? [...selection] : [k];
+  } else return;
+  dragging = true;
+  ev.dataTransfer.effectAllowed = 'move';
+  ev.dataTransfer.setData('text/plain', dragKeys.join(','));
+  requestAnimationFrame(() => {
+    for (const k of dragKeys) $$(`[data-key="${CSS.escape(k)}"]`).forEach(el => el.classList.add('ghost'));
+  });
+});
+
+document.addEventListener('dragover', ev => {
+  if (!dragging) return;
+  const isGroup = dragKeys[0] && dragKeys[0].startsWith('g:');
+  if (isGroup) {
+    const card = ev.target.closest('.card');
+    $$('.drop-before, .drop-after').forEach(el => el.classList.remove('drop-before', 'drop-after'));
+    if (!card || card.dataset.group === dragKeys[0].slice(2)) return;
+    ev.preventDefault();
+    const r = card.getBoundingClientRect();
+    card.classList.add(ev.clientX < r.left + r.width / 2 ? 'drop-before' : 'drop-after');
+    return;
+  }
+  const zone = ev.target.closest('.card, .inbox');
+  if (!zone) { clearDropUI(); return; }
+  if (zone.classList.contains('inbox') && !dragKeys.some(k => k.startsWith('e:'))) { clearDropUI(); return; }
+  ev.preventDefault();
+  ev.dataTransfer.dropEffect = 'move';
+  $$('.drop-target').forEach(el => el !== zone && el.classList.remove('drop-target'));
+  if (zone.classList.contains('card')) {
+    const list = $('.list', zone);
+    const before = itemBefore(list, ev.clientY);
+    if (dropLine.parentNode !== list || dropLine.nextSibling !== before) list.insertBefore(dropLine, before);
+  } else {
+    dropLine.remove();
+    zone.classList.add('drop-target');
+  }
+});
+
+document.addEventListener('drop', async ev => {
+  if (!dragging) return;
+  ev.preventDefault();
+  const keys = dragKeys;
+  const isGroup = keys[0] && keys[0].startsWith('g:');
+  let job = null;
+
+  if (isGroup) {
+    const card = ev.target.closest('.card');
+    if (card) {
+      const after = card.classList.contains('drop-after');
+      const moving = keys[0].slice(2);
+      const order = state.groups.map(g => g.id).filter(id => id !== moving);
+      let i = order.indexOf(card.dataset.group);
+      if (i >= 0) { order.splice(after ? i + 1 : i, 0, moving); job = () => send('reorderGroups', { order }); }
+    }
+  } else {
+    const zone = ev.target.closest('.card, .inbox');
+    if (zone && zone.classList.contains('card')) {
+      const list = $('.list', zone);
+      let next = dropLine.parentNode === list ? dropLine.nextElementSibling : null;
+      while (next && (!next.classList.contains('item') || next.classList.contains('ghost'))) next = next.nextElementSibling;
+      const beforeId = next && next.dataset.key.startsWith('e:') ? next.dataset.key.slice(2) : null;
+      job = () => moveKeys(keys, zone.dataset.group, beforeId);
+    } else if (zone) {
+      job = () => moveKeys(keys, null);
+    }
+  }
+  endDrag();
+  if (job) {
+    for (const k of keys) selection.delete(k);
+    try { await job(); } catch (e) { fail(e); }
+  }
+});
+
+function endDrag() {
+  dragging = false;
+  dragKeys = [];
+  clearDropUI();
+  $$('.ghost').forEach(el => el.classList.remove('ghost'));
+  $$('.dragging-card').forEach(el => el.classList.remove('dragging-card'));
+  renderPending = false;
+  render();
+}
+document.addEventListener('dragend', () => { if (dragging) endDrag(); });
+
+/* ───────── Bereich bearbeiten ───────── */
+
+function buildSwatches() {
+  $('#swatches').replaceChildren(...Object.entries(COLORS).map(([key, c]) =>
+    h('label', { title: c.label },
+      h('input', { type: 'radio', name: 'color', value: key, 'aria-label': c.label }),
+      h('span', { style: `--sw:${c.hex}` }))));
+}
+
+function openEdit(groupId) {
+  editingId = groupId;
+  const g = groupId ? state.groups.find(x => x.id === groupId) : null;
+  const form = $('#form-edit');
+  $('#edit-title').textContent = g ? 'Bereich bearbeiten' : 'Neuer Bereich';
+  form.name.value = g ? g.name : '';
+  form.rules.value = g ? g.rules.join('\n') : '';
+  const used = new Set(state.groups.map(x => x.color));
+  const color = g ? g.color : (Object.keys(COLORS).find(c => !used.has(c)) || 'grey');
+  $$('input[name=color]', form).forEach(r => (r.checked = r.value === color));
+  $('#btn-delete').hidden = !g;
+  $('#dlg-edit').showModal();
+  form.name.focus();
+  form.name.select();
+}
+
+$('#dlg-edit').addEventListener('close', async () => {
+  const dlg = $('#dlg-edit');
+  const choice = dlg.returnValue;
+  dlg.returnValue = ''; // sonst „klebt“ der alte Wert bei Esc
+  if (choice !== 'save') return;
+  const form = $('#form-edit');
+  const data = {
+    name: form.name.value.trim() || 'Bereich',
+    color: (form.querySelector('input[name=color]:checked') || {}).value || 'grey',
+    rules: form.rules.value.split(/\n|,/).map(s => s.trim()).filter(Boolean)
+  };
+  try {
+    if (editingId) await send('updateGroup', { groupId: editingId, patch: data });
+    else await send('createGroup', data);
+  } catch (e) { fail(e); }
+});
+
+$('#btn-delete').addEventListener('click', async () => {
+  const g = state.groups.find(x => x.id === editingId);
+  if (!g) return;
+  const saved = g.entries.filter(e => e.tabId == null).length;
+  const live = g.entries.length - saved;
+  let msg = `Bereich „${g.name}“ löschen?`;
+  if (saved) msg += `\n\n${plural(saved, 'gespeicherter Tab geht', 'gespeicherte Tabs gehen')} dabei verloren (eine Sicherung wird vorher angelegt).`;
+  if (live) msg += `\n${plural(live, 'offener Tab bleibt', 'offene Tabs bleiben')} geöffnet und ${live === 1 ? 'wandert' : 'wandern'} nach „Unsortiert“.`;
+  if (!confirm(msg)) return;
+  $('#dlg-edit').close('deleted');
+  try { await send('deleteGroup', { groupId: g.id }); } catch (e) { fail(e); }
+});
+
+/* ───────── Einstellungen & Sicherungen ───────── */
+
+async function openSettings() {
+  const dlg = $('#dlg-settings');
+  for (const cb of $$('[data-setting]', dlg)) cb.checked = !!state.settings[cb.dataset.setting];
+  const native = $('[data-setting=useNativeGroups]', dlg);
+  if (!TB.NATIVE_GROUPS) {
+    native.disabled = true; native.checked = false;
+    $('#row-native').classList.add('disabled');
+    $('#native-note').textContent = 'Wird von diesem Browser (noch) nicht unterstützt. Firefox: ab Version 138.';
+  }
+  $('#row-lazy').hidden = !TB.IS_FIREFOX;
+  $('#backup-status').hidden = true;
+  await renderBackups();
+  dlg.showModal();
+}
+
+async function renderBackups() {
+  const box = $('#backups');
+  let list = [];
+  try { list = await send('getBackups'); } catch (e) { fail(e); }
+  if (!list.length) { box.replaceChildren(h('div', { class: 'empty-b' }, 'Noch keine Sicherungen')); return; }
+  box.replaceChildren(...list.map(b => h('div', { class: 'row' },
+    h('span', {},
+      h('b', {}, new Date(b.time).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })),
+      h('small', {}, `${b.reason} · ${plural(b.groups, 'Bereich', 'Bereiche')} · ${plural(b.tabs, 'Tab', 'Tabs')}${b.unsorted ? ` · ${b.unsorted} unsortiert` : ''}`)),
+    h('button', { type: 'button', class: 'btn small', onclick: async () => {
+      if (!confirm('Diese Sicherung wiederherstellen?\n\nDeine Bereiche werden durch den Stand der Sicherung ersetzt (alle ausgeschaltet). Der aktuelle Stand wird vorher selbst gesichert. Offene Tabs bleiben offen.')) return;
+      try { await send('restoreBackup', { time: b.time }); toast('Sicherung wiederhergestellt'); $('#dlg-settings').close(); }
+      catch (e) { fail(e); }
+    } }, 'Wiederherstellen')
+  )));
+}
+
+$$('#dlg-settings [data-setting]').forEach(cb => cb.addEventListener('change', () =>
+  send('setSettings', { patch: { [cb.dataset.setting]: cb.checked } }).catch(fail)));
+
+$('#btn-backup-now').addEventListener('click', async () => {
+  const status = $('#backup-status');
+  try {
+    await send('backupNow');
+    await renderBackups();
+    status.textContent = 'Gesichert ✓ (nur wenn sich seit der letzten Sicherung etwas geändert hat, entsteht ein neuer Eintrag)';
+  } catch (e) { status.textContent = 'Fehler: ' + e.message; }
+  status.hidden = false;
+});
+
+$('#btn-export').addEventListener('click', () => {
+  const data = {
+    app: 'tab-bereiche', exported: new Date().toISOString(),
+    groups: state.groups.map(g => ({ ...g, entries: g.entries.map(({ tabId, tentative, ...e }) => e) })),
+    unsorted: unsortedTabs().filter(t => TB.isRealUrl(urlOf(t))).map(t => ({ url: urlOf(t), title: t.title || '' })),
+    settings: state.settings
+  };
+  const a = h('a', {
+    href: URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })),
+    download: `tab-bereiche-${new Date().toISOString().slice(0, 10)}.json`
+  });
+  document.body.append(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+});
+
+$('#btn-import').addEventListener('click', () => $('#file-import').click());
+$('#file-import').addEventListener('change', async ev => {
+  const file = ev.target.files[0];
+  ev.target.value = '';
+  if (!file) return;
+  try {
+    const data = JSON.parse(await file.text());
+    if (!confirm('Bereiche aus der Datei übernehmen? Der aktuelle Stand wird vorher gesichert.')) return;
+    await send('importState', { data });
+    toast('Importiert');
+    $('#dlg-settings').close();
+  } catch (e) { fail(e); }
+});
+
+/* ───────── Kopfzeile ───────── */
+
+$('#btn-add').addEventListener('click', () => openEdit(null));
+$('#btn-settings').addEventListener('click', openSettings);
+$('#search').addEventListener('input', ev => { query = ev.target.value.trim().toLowerCase(); render(); });
+
+$('#btn-autosort').addEventListener('click', async () => {
+  const matches = unsortedTabs().filter(t => !t.pinned).map(t => TB.findRuleGroup(state.groups, urlOf(t), false)).filter(Boolean);
+  if (!matches.length) return;
+  const closing = matches.filter(g => !g.active).length;
+  const per = {};
+  for (const g of matches) per[g.name] = (per[g.name] || 0) + 1;
+  let msg = `${plural(matches.length, 'Tab', 'Tabs')} anhand der Regeln einsortieren?\n\n` +
+    Object.entries(per).map(([n, c]) => `• ${n}: ${c}`).join('\n');
+  if (closing) msg += `\n\n${closing} davon ${closing === 1 ? 'kommt' : 'kommen'} in ausgeschaltete Bereiche und ${closing === 1 ? 'wird' : 'werden'} dabei geschlossen (bleiben gespeichert).`;
+  if (!confirm(msg)) return;
+  try {
+    const r = await send('autoSort');
+    toast(`${plural(r.moved, 'Tab', 'Tabs')} einsortiert`);
+  } catch (e) { fail(e); }
+});
+
+/* ───────── Start ───────── */
+
+let tabsTimer;
+async function refreshTabs() {
+  clearTimeout(tabsTimer);
+  tabsTimer = setTimeout(async () => {
+    tabs = await api.tabs.query({});
+    scheduleRender();
+  }, 120);
+}
+
+api.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.state && changes.state.newValue) {
+    state = changes.state.newValue;
+    scheduleRender();
+  }
+});
+for (const ev of ['onCreated', 'onRemoved', 'onUpdated', 'onMoved', 'onAttached', 'onDetached', 'onReplaced']) {
+  if (api.tabs[ev]) api.tabs[ev].addListener(refreshTabs);
+}
+
+(async function init() {
+  buildSwatches();
+  try {
+    [state, tabs] = await Promise.all([send('getState'), api.tabs.query({})]);
+    render();
+  } catch (e) {
+    fail(e);
+  }
+})();

@@ -1,0 +1,53 @@
+# Tab-Bereiche
+
+Tab-Manager für **Chrome und Firefox** (Manifest V3, ein Code für beide).
+
+## Installieren
+
+**Chrome / Edge / Brave**
+1. `chrome://extensions` öffnen → oben rechts **Entwicklermodus** einschalten
+2. **Entpackte Erweiterung laden** → diesen Ordner `tab-bereiche` wählen
+3. Auf das Icon in der Leiste klicken (oder `Alt+Shift+T`)
+
+**Firefox** (ab 121, Browser-Tabgruppen ab 138)
+1. `about:debugging#/runtime/this-firefox` → **Temporäres Add-on laden…** → `manifest.json` wählen
+   (temporär = bis zum Neustart von Firefox. Dauerhaft: über addons.mozilla.org signieren lassen,
+   oder Firefox Developer Edition/Nightly mit `xpinstall.signatures.required = false`)
+
+## So funktioniert's
+
+- **Unsortiert** (links): alle offenen Tabs, die noch keinem Bereich gehören.
+- **Bereiche** (rechts): farbige Karten. Tabs per Drag & Drop hineinziehen oder mehrere auswählen
+  (Kreis links am Tab bzw. Strg/Cmd-Klick) und unten in der Leiste den Ziel-Bereich wählen.
+- **Schalter** am Bereich:
+  - **aus** → die Tabs des Bereichs werden gespeichert und geschlossen
+  - **an** → die gespeicherten Tabs werden wieder geöffnet (als Browser-Tabgruppe mit Name und Farbe)
+- Ein Tab, den du in einen **ausgeschalteten** Bereich ziehst, wird gespeichert und geschlossen.
+- **★ Ziel für neue Tabs**: Neue Tabs landen im Bereich mit ★ (automatisch der zuletzt eingeschaltete).
+  Tabs, die aus einem Tab eines Bereichs geöffnet werden, bleiben in diesem Bereich.
+  Ziehst du einen Tab in der Tableiste in die Tabgruppe eines Bereichs, wandert er auch im Manager dorthin.
+- **Regeln** (Bereich → `···`): z. B. `youtube.com`. **Automatisch sortieren** sortiert alle passenden
+  unsortierten Tabs auf einmal ein. Neue Tabs mit passender Adresse landen automatisch im
+  passenden *eingeschalteten* Bereich.
+- Klick auf einen Tab: offener Tab → hinspringen; gespeicherter Tab → öffnen.
+- Bereiche umsortieren: am Titel ziehen.
+
+## Datensicherheit
+
+- Alles liegt lokal in `storage.local` (auf der Festplatte) und wird **bei jeder Änderung sofort**
+  geschrieben, auch die Adressen offener Tabs eines Bereichs, sobald sie sich ändern.
+- Nach einem Absturz oder Neustart werden die Tabs anhand ihrer Adresse wieder zugeordnet.
+  Was nicht mehr offen ist, bleibt als „gespeichert“ im Bereich.
+- Zusätzlich gibt es **Sicherungskopien**: alle 10 Minuten, bei jedem Start sowie vor dem Löschen, dem Import
+  und dem Wiederherstellen. Die letzten 30 bleiben erhalten und lassen sich unter ⚙ wiederherstellen.
+  Auch Tabs, die damals unsortiert waren, sind darin enthalten.
+- ⚙ → **Exportieren / Importieren** als JSON-Datei.
+
+## Dateien
+
+| Datei | Zweck |
+|---|---|
+| `manifest.json` | Erweiterungsbeschreibung (Chrome: `service_worker`, Firefox: `scripts`) |
+| `background.js` | Logik: Speichern, Ein/Aus, Regeln, neue Tabs, Browser-Tabgruppen, Sicherungen |
+| `common.js` | Farben, Regel-Abgleich, Hilfsfunktionen |
+| `manager.html/.css/.js` | Die Verwaltungsseite |
