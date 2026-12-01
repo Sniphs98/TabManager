@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Tab-Bereiche</title>
+  <link rel="icon" href="icons/icon32.png">
+  <link rel="stylesheet" href="manager.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1 class="brand">
+      <img src="icons/icon32.png" alt="" width="22" height="22">
+      <span>Tab-Bereiche</span>
+    </h1>
+    <div class="search">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l4 4"/></svg>
+      <input id="search" type="search" placeholder="Suchen" aria-label="Tabs durchsuchen" autocomplete="off">
+    </div>
+    <div class="actions">
+      <button id="btn-autosort" class="btn">Automatisch sortieren</button>
+      <button id="btn-add" class="btn">Neuer Bereich</button>
+      <button id="btn-settings" class="btn icon" title="Einstellungen" aria-label="Einstellungen">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.6"/><path d="M10 1.8v2.4M10 15.8v2.4M1.8 10h2.4M15.8 10h2.4M4.2 4.2l1.7 1.7M14.1 14.1l1.7 1.7M4.2 15.8l1.7-1.7M14.1 5.9l1.7-1.7"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside id="unsorted" class="inbox" aria-label="Unsortierte Tabs"></aside>
+    <section id="board" class="board" aria-label="Bereiche"></section>
+  </main>
+
+  <div id="selbar" class="selbar" hidden></div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <!-- Bereich bearbeiten -->
+  <dialog id="dlg-edit" class="sheet" aria-labelledby="edit-title" closedby="closerequest">
+    <form method="dialog" id="form-edit">
+      <h1 id="edit-title">Bereich</h1>
+      <label class="field">
+        <span>Name</span>
+        <input name="name" required maxlength="60" autocomplete="off" autofocus>
+      </label>
+      <div class="field">
+        <span id="color-label">Farbe</span>
+        <div id="swatches" class="swatches" role="radiogroup" aria-labelledby="color-label"></div>
+      </div>
+      <label class="field">
+        <span>Regeln zum automatischen Einsortieren</span>
+        <textarea name="rules" rows="4" placeholder="youtube.com&#10;github.com/firma&#10;*.atlassian.net"></textarea>
+        <small>Eine Regel pro Zeile. <code>youtube.com</code> passt auf die Domain samt Subdomains, <code>youtube</code> auf alle Domains, die das Wort enthalten, <code>github.com/firma</code> auf Adressen, die so beginnen, <code>*</code> ist ein Platzhalter.</small>
+      </label>
+      <div class="sheet-actions">
+        <button type="button" id="btn-delete" class="btn danger-text">Bereich löschen</button>
+        <span class="spacer"></span>
+        <button value="cancel" formnovalidate class="btn">Abbrechen</button>
+        <button value="save" class="btn primary">Sichern</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Einstellungen -->
+  <dialog id="dlg-settings" class="sheet" aria-labelledby="settings-title" closedby="any">
+    <form method="dialog">
+      <h1 id="settings-title">Einstellungen</h1>
+      <div class="group-list">
+        <label class="row"><span><b>Neue Tabs automatisch zuordnen</b><small>Neue Tabs landen im Bereich mit ★ (zuletzt eingeschalteter Bereich).</small></span><input type="checkbox" class="toggle" role="switch" switch data-setting="autoAssignNew"></label>
+        <label class="row"><span><b>Regeln auch für neue Tabs</b><small>Öffnest du z. B. youtube.com, landet der Tab im passenden eingeschalteten Bereich.</small></span><input type="checkbox" class="toggle" role="switch" switch data-setting="rulesForNew"></label>
+        <label class="row" id="row-native"><span><b>Browser-Tabgruppen verwenden</b><small id="native-note">Zeigt Bereiche mit Name und Farbe in der Tableiste.</small></span><input type="checkbox" class="toggle" role="switch" switch data-setting="useNativeGroups"></label>
+        <label class="row" id="row-lazy"><span><b>Tabs erst beim Anklicken laden</b><small>Nur Firefox: Beim Einschalten werden die Tabs angelegt, aber noch nicht geladen.</small></span><input type="checkbox" class="toggle" role="switch" switch data-setting="lazyLoad"></label>
+      </div>
+
+      <h2>Sicherungen</h2>
+      <p class="muted" id="backup-status" aria-live="polite" hidden></p>
+      <p class="muted">Alles wird bei jeder Änderung lokal gespeichert. Zusätzlich wird alle 10 Minuten und bei jedem Browserstart eine Sicherungskopie angelegt (die letzten 30 bleiben erhalten).</p>
+      <div id="backups" class="group-list backups"></div>
+      <div class="sheet-actions">
+        <button type="button" id="btn-backup-now" class="btn">Jetzt sichern</button>
+        <button type="button" id="btn-export" class="btn">Exportieren</button>
+        <button type="button" id="btn-import" class="btn">Importieren</button>
+        <input type="file" id="file-import" accept="application/json,.json" hidden>
+        <span class="spacer"></span>
+        <button value="close" class="btn primary" autofocus>Fertig</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="common.js"></script>
+  <script src="manager.js"></script>
+</body>
+</html>
