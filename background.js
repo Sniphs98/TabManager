@@ -18,7 +18,22 @@ const BACKUP_EVERY_MIN = 10;
 const BACKUP_KEEP = 30;
 
 function newGroup(name, color, rules) {
-  return { id: TB.uid(), name, color, rules: rules || [], active: false, entries: [] };
+  // openLimit 0 = beim Einschalten alle öffnen, sonst nur N (neueste/älteste) + angepinnte
+  return { id: TB.uid(), name, color, rules: rules || [], active: false, entries: [], openLimit: 0, openOrder: 'newest' };
+}
+
+/* Welche gespeicherten Einträge öffnet der Schalter?
+   Angepinnte immer, dazu die neuesten bzw. ältesten N (nach Zeitpunkt des Hinzufügens). */
+function byAge(g) {
+  const list = g.entries.filter(e => !e.pin);
+  list.sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0)); // neueste zuerst
+  return g.openOrder === 'oldest' ? list.reverse() : list;
+}
+function entriesToOpen(g) {
+  const sleeping = g.entries.filter(e => e.tabId == null && e.url);
+  if (!g.openLimit) return sleeping;
+  const want = new Set([...g.entries.filter(e => e.pin), ...byAge(g).slice(0, g.openLimit)]);
+  return sleeping.filter(e => want.has(e));
 }
 function defaultState() {
   return {
@@ -63,7 +78,10 @@ async function load() {
     state.settingsRev = 2;
     await save();
   }
-  state.groups = (state.groups || []).map(g => ({ rules: [], entries: [], active: false, color: 'grey', ...g }));
+  state.groups = (state.groups || []).map(g => ({ rules: [], entries: [], active: false, color: 'grey', openLimit: 0, openOrder: 'newest', ...g }));
+  // Einträge ohne Zeitstempel (ältere Versionen): Reihenfolge in der Liste = Reihenfolge des Hinzufügens
+  const base = Date.now();
+  for (const g of state.groups) g.entries.forEach((e, i) => { if (!e.addedAt) e.addedAt = base - (g.entries.length - i) * 1000; });
   if (!r.state) await save();
   return state;
 }
@@ -104,7 +122,7 @@ function cleanIcon(u) {
 function tabUrl(tab) { return tab.url || tab.pendingUrl || ''; }
 
 function entryFromTab(tab) {
-  return { id: TB.uid(), url: tabUrl(tab), title: tab.title || '', favIconUrl: cleanIcon(tab.favIconUrl), tabId: tab.id };
+  return { id: TB.uid(), url: tabUrl(tab), title: tab.title || '', favIconUrl: cleanIcon(tab.favIconUrl), tabId: tab.id, addedAt: Date.now() };
 }
 function refreshEntry(entry, tab) {
   const url = tabUrl(tab);
@@ -113,6 +131,17 @@ function refreshEntry(entry, tab) {
   const icon = cleanIcon(tab.favIconUrl);
   if (icon) entry.favIconUrl = icon;
 }
+async function openEntries(g, list) {
+  if (!list.length) return;
+  const win = await targetWindowId();
+  const opened = [];
+  for (const e of list) {
+    const t = await openTab(e, win, false);
+    if (t) { e.tabId = t.id; opened.push(t.id); await save(); }
+  }
+  await addToNative(g, opened);
+}
+
 function insertBefore(group, list, beforeId) {
   let i = beforeId ? group.entries.findIndex(e => e.id === beforeId) : -1;
   if (i < 0) i = group.entries.length;
@@ -217,7 +246,8 @@ async function snapshot(reason) {
     reason,
     groups: state.groups.map(g => ({
       id: g.id, name: g.name, color: g.color, rules: g.rules, active: g.active,
-      entries: g.entries.map(e => ({ id: e.id, url: e.url, title: e.title, favIconUrl: e.favIconUrl }))
+      openLimit: g.openLimit, openOrder: g.openOrder,
+      entries: g.entries.map(e => ({ id: e.id, url: e.url, title: e.title, favIconUrl: e.favIconUrl, addedAt: e.addedAt, pin: e.pin }))
     })),
     unsorted: tabs.filter(t => !assigned.has(t.id) && !t.incognito && TB.isRealUrl(tabUrl(t)))
       .map(t => ({ url: tabUrl(t), title: t.title || '', favIconUrl: cleanIcon(t.favIconUrl) }))
@@ -260,16 +290,25 @@ const ops = {
     if (!g) throw new Error('Bereich nicht gefunden');
     g.active = true;
     state.focusGroupId = g.id;
-    const sleeping = g.entries.filter(e => e.tabId == null && e.url);
     await save();
-    if (!sleeping.length) return;
-    const win = await targetWindowId();
-    const opened = [];
-    for (const e of sleeping) {
-      const t = await openTab(e, win, false);
-      if (t) { e.tabId = t.id; opened.push(t.id); await save(); }
+    await openEntries(g, entriesToOpen(g));
+  },
+
+  // „Weitere N öffnen“: nächster Schwung gespeicherter Tabs in der eingestellten Reihenfolge
+  async openMore({ groupId }) {
+    const g = getGroup(groupId);
+    if (!g) throw new Error('Bereich nicht gefunden');
+    const next = byAge(g).filter(e => e.tabId == null && e.url).slice(0, g.openLimit || 10);
+    await openEntries(g, next);
+    return next.length;
+  },
+
+  async setPin({ entryIds, pin }) {
+    for (const id of entryIds) {
+      const f = findEntry(id);
+      if (f) f.entry.pin = !!pin;
     }
-    await addToNative(g, opened);
+    await save();
   },
 
   async deactivate({ groupId }) {
@@ -301,6 +340,7 @@ const ops = {
       if (f) { f.group.entries.splice(f.group.entries.indexOf(f.entry), 1); entry = f.entry; refreshEntry(entry, t); }
       else entry = entryFromTab(t);
       entry.tentative = false;
+      if (!f || f.group !== g) entry.addedAt = Date.now(); // „neu in diesem Bereich“
       if (g.active) { entry.tabId = t.id; toGroup.push(t.id); }
       else { entry.tabId = null; toClose.push(t.id); }
       list.push(entry);
@@ -343,6 +383,7 @@ const ops = {
     const toGroup = [], toClose = [];
     for (const { entry, from } of moving) {
       entry.tentative = false;
+      if (from !== target) entry.addedAt = Date.now();
       if (entry.tabId != null) {
         if (target.active || from === target) { if (from !== target) toGroup.push(entry.tabId); }
         else {
@@ -406,8 +447,10 @@ const ops = {
     return { moved };
   },
 
-  async createGroup({ name, color, rules }) {
+  async createGroup({ name, color, rules, openLimit, openOrder }) {
     const g = newGroup(name || 'Neuer Bereich', color || 'grey', rules || []);
+    g.openLimit = Math.max(0, Number(openLimit) || 0);
+    g.openOrder = openOrder === 'oldest' ? 'oldest' : 'newest';
     state.groups.push(g);
     await save();
     return g.id;
@@ -417,7 +460,7 @@ const ops = {
     const g = getGroup(groupId);
     if (!g) return;
     const metaChanged = (patch.name != null && patch.name !== g.name) || (patch.color != null && patch.color !== g.color);
-    for (const k of ['name', 'color', 'rules']) if (patch[k] != null) g[k] = patch[k];
+    for (const k of ['name', 'color', 'rules', 'openLimit', 'openOrder']) if (patch[k] != null) g[k] = patch[k];
     await save();
     if (metaChanged) await syncNativeMeta(g);
   },
@@ -489,8 +532,10 @@ async function importGroups(groups, unsorted, date) {
   state.groups = groups.map(g => ({
     id: g.id || TB.uid(), name: g.name || 'Bereich', color: TB.COLORS[g.color] ? g.color : 'grey',
     rules: Array.isArray(g.rules) ? g.rules : [], active: false,
-    entries: (g.entries || []).filter(e => e && e.url).map(e => ({
-      id: e.id || TB.uid(), url: e.url, title: e.title || '', favIconUrl: e.favIconUrl || '', tabId: null
+    openLimit: Math.max(0, Number(g.openLimit) || 0), openOrder: g.openOrder === 'oldest' ? 'oldest' : 'newest',
+    entries: (g.entries || []).filter(e => e && e.url).map((e, i, all) => ({
+      id: e.id || TB.uid(), url: e.url, title: e.title || '', favIconUrl: e.favIconUrl || '', tabId: null,
+      addedAt: e.addedAt || Date.now() - (all.length - i) * 1000, pin: !!e.pin
     }))
   }));
   const open = new Set((await api.tabs.query({})).map(tabUrl));
@@ -563,6 +608,7 @@ api.tabs.onUpdated.addListener((tabId, change, tab) => {
         let entry;
         if (f) { f.group.entries.splice(f.index, 1); entry = f.entry; } else entry = entryFromTab(tab);
         entry.tentative = false;
+        entry.addedAt = Date.now();
         entry.tabId = tabId;
         owner.entries.push(entry);
         freshTabs.delete(tabId);
