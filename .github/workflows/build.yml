@@ -22,9 +22,28 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+
+      - name: Abhängigkeiten installieren
+        run: npm ci
+
+      - name: Typen prüfen (TypeScript)
+        run: npm run typecheck
+
+      - name: Unit-Tests (Effect + Fake-Browser)
+        run: npm test
 
       - name: ZIPs bauen (Chrome + Firefox)
-        run: node scripts/build.mjs
+        run: npm run build
+
+      # Echte Browser-Tests mit der gebauten Erweiterung. Der Oberflächen-Test (--ui, xdotool) läuft nur lokal.
+      - name: Playwright + Chromium installieren
+        run: |
+          npm install --no-save playwright@1.63.0
+          npx playwright install --with-deps chromium
+
+      - name: E2E-Tests (Chromium)
+        run: npm run test:e2e
 
       - name: Firefox-Paket prüfen (web-ext lint)
         run: npx --yes web-ext@8 lint --source-dir dist/firefox --self-hosted

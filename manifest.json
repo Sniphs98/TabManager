@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Tab-Bereiche",
   "short_name": "Tab-Bereiche",
-  "version": "0.7.3",
+  "version": "0.8.0",
   "description": "Tab-Manager mit farbigen Bereichen, Regeln zum automatischen Einsortieren und Bereichen zum Ein- und Ausschalten.",
   "icons": {
     "16": "icons/icon16.png",
@@ -19,7 +19,7 @@
   },
   "background": {
     "service_worker": "background.js",
-    "scripts": ["common.js", "background.js"]
+    "scripts": ["background.js"]
   },
   "permissions": ["tabs", "tabGroups", "storage", "unlimitedStorage", "alarms", "favicon"],
   "commands": {
