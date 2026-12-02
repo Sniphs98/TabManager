@@ -634,10 +634,12 @@ api.tabs.onCreated.addListener(tab => enqueue(async () => {
   const url = tabUrl(tab);
   let target = null, tentative = false;
   if (tab.groupId >= 0) target = await nativeOwner(tab.groupId, tab.id);       // in Browser-Gruppe geöffnet
-  if (!target && tab.openerTabId != null && TB.isRealUrl(url)) {             // Link aus einem Tab des Bereichs
-    const opener = findByTab(tab.openerTabId);                                   // (gleiches Fenster; ein leerer
-    const o = opener && await api.tabs.get(tab.openerTabId).catch(() => null);   //  neuer Tab zählt nicht)
-    if (o && o.windowId === tab.windowId) target = opener.group;
+  // Link aus einem Tab des Bereichs: gleiches Fenster, kein leerer neuer Tab, und (mit Browser-Tabgruppen)
+  // der öffnende Tab muss wirklich in einer Tabgruppe stecken. Link aus einem freien Tab → bleibt unsortiert.
+  if (!target && tab.openerTabId != null && TB.isRealUrl(url)) {
+    const opener = findByTab(tab.openerTabId);
+    const o = opener && await api.tabs.get(tab.openerTabId).catch(() => null);
+    if (o && o.windowId === tab.windowId && (!nativeOn() || o.groupId >= 0)) target = opener.group;
   }
   if (!target && state.settings.rulesForNew && TB.isRealUrl(url)) target = TB.findRuleGroup(state.groups, url, true);
   if (!target && state.settings.autoAssignNew) {
@@ -687,6 +689,15 @@ api.tabs.onUpdated.addListener((tabId, change, tab) => {
         if (f) await refillRolling(f.group); // alter Bereich: nächstneuester rückt nach
         f = findByTab(tabId);
       }
+    }
+
+    // Tab wurde in der Tableiste AUS der Gruppe gezogen → gehört auch hier keinem Bereich mehr.
+    // (Nicht bei angehefteten Tabs: Chrome nimmt sie beim Anheften selbst aus der Gruppe.)
+    if (f && current && change.groupId === -1 && current.groupId === -1 && !current.pinned && nativeOn()) {
+      f.group.entries.splice(f.index, 1);
+      await save();
+      await refillRolling(f.group);
+      return;
     }
 
     if (f) {

@@ -57,7 +57,9 @@ Selbst bauen: `node scripts/build.mjs` (braucht Node 18+ und `zip`), danach lieg
 - Ein Tab, den du in einen **ausgeschalteten** Bereich ziehst, wird gespeichert und geschlossen.
 - **Neue Tabs** kommen nur in einen Bereich, wenn sie **in dessen Tabgruppe** entstehen:
   „Neuer Tab in Gruppe“, ein Link aus einem Tab der Gruppe, oder du ziehst den Tab in der Tableiste
-  in die Gruppe. Ein neuer Tab in einem anderen Fenster bleibt unsortiert.
+  in die Gruppe. Ein neuer Tab in einem anderen Fenster bleibt unsortiert, ebenso ein **Link aus einem
+  freien Tab**. Ziehst du einen Tab in der Tableiste **aus** der Gruppe heraus, landet er auch hier in
+  *Unsortiert* (angeheftete Tabs ausgenommen, die nimmt der Browser selbst aus der Gruppe).
   Unter ⚙ lässt sich zusätzlich einschalten, dass *jeder* neue Tab im Bereich mit ★ landet
   bzw. dass Regeln auch für neue Tabs gelten.
 - **Regeln** (Bereich → `···`): z. B. `youtube.com`. **Automatisch sortieren** sortiert alle passenden
