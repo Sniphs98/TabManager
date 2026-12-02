@@ -35,10 +35,13 @@ function byAge(g) {
    „Neu“ = in den Bereich gekommen (addedAt) oder von Hand aus der Karte geöffnet (openedAt).
    Nie geschlossen: angepinnte Tabs und der gerade angezeigte Tab. */
 const recency = e => Math.max(e.addedAt || 0, e.openedAt || 0);
+const isRolling = g => !!(g && g.active && g.rolling && g.openLimit && g.openOrder !== 'oldest');
+
+// Rollendes Fenster in Balance halten: zu viele offen → älteste schließen, zu wenige → neueste nachrücken
 async function trimRolling(g) {
-  if (!g || !g.active || !g.rolling || !g.openLimit || g.openOrder === 'oldest') return;
+  if (!isRolling(g)) return;
   const live = g.entries.filter(e => e.tabId != null && !e.pin).sort((a, b) => recency(b) - recency(a));
-  if (live.length <= g.openLimit) return;
+  if (live.length <= g.openLimit) { await refillRolling(g); return; }
   const close = [];
   let excess = live.length - g.openLimit;
   for (const e of [...live].reverse()) {               // älteste zuerst
@@ -51,6 +54,17 @@ async function trimRolling(g) {
   }
   await save(); // erst speichern, dann schließen
   await closeTabs(close);
+}
+
+/* Nachrücken: Wurde ein offener Tab geschlossen oder aus dem Bereich genommen, öffnet der
+   nächstneueste gespeicherte Tab, bis wieder N offen sind. Nicht beim Schließen ganzer
+   Fenster (dort werden die Einträge nur gespeichert, ohne refill aufzurufen). */
+async function refillRolling(g) {
+  if (!isRolling(g)) return;
+  const live = g.entries.filter(e => e.tabId != null && !e.pin).length;
+  const missing = g.openLimit - live;
+  if (missing <= 0) return;
+  await openEntries(g, byAge(g).filter(e => e.tabId == null && e.url).slice(0, missing));
 }
 
 function entriesToOpen(g) {
@@ -155,9 +169,19 @@ function refreshEntry(entry, tab) {
   const icon = cleanIcon(tab.favIconUrl);
   if (icon) entry.favIconUrl = icon;
 }
+// Fenster, in dem der Bereich schon Tabs hat (sonst das zuletzt benutzte)
+async function groupWindowId(g) {
+  for (const e of g.entries) {
+    if (e.tabId == null) continue;
+    const t = await api.tabs.get(e.tabId).catch(() => null);
+    if (t) return t.windowId;
+  }
+  return targetWindowId();
+}
+
 async function openEntries(g, list) {
   if (!list.length) return;
-  const win = await targetWindowId();
+  const win = await groupWindowId(g);
   const opened = [];
   for (const e of list) {
     const t = await openTab(e, win, false);
@@ -329,11 +353,14 @@ const ops = {
   },
 
   async setPin({ entryIds, pin }) {
+    const groups = new Set();
     for (const id of entryIds) {
       const f = findEntry(id);
-      if (f) f.entry.pin = !!pin;
+      if (f) { f.entry.pin = !!pin; groups.add(f.group); }
     }
     await save();
+    // Angepinnte zählen nicht zu den N → ggf. nachrücken bzw. ausdünnen
+    for (const g of groups) await trimRolling(g);
   },
 
   async deactivate({ groupId }) {
@@ -359,9 +386,11 @@ const ops = {
     const tabs = (await Promise.all(tabIds.map(id => api.tabs.get(id).catch(() => null))))
       .filter(t => t && !TB.isManagerUrl(tabUrl(t)) && !t.incognito);
     const list = [], toGroup = [], toClose = [];
+    const sources = new Set(); // Bereiche, aus denen offene Tabs weggehen → dort ggf. nachrücken
     for (const t of tabs) {
       const f = findByTab(t.id);
       let entry;
+      if (f && f.group !== g) sources.add(f.group);
       if (f) { f.group.entries.splice(f.group.entries.indexOf(f.entry), 1); entry = f.entry; refreshEntry(entry, t); }
       else entry = entryFromTab(t);
       entry.tentative = false;
@@ -375,6 +404,7 @@ const ops = {
     await addToNative(g, toGroup);
     await closeTabs(toClose);
     await trimRolling(g);
+    for (const s of sources) await refillRolling(s);
     return list.length;
   },
 
@@ -391,6 +421,8 @@ const ops = {
     if (!moving.length) return;
     let win = null;
     const getWin = async () => (win ??= await targetWindowId());
+    // Bereiche, aus denen offene Tabs weggehen → dort ggf. nachrücken
+    const sources = new Set(moving.filter(m => m.from !== target && m.entry.tabId != null).map(m => m.from));
 
     if (!target) {
       const ung = [];
@@ -403,6 +435,7 @@ const ops = {
         }
       }
       await ungroup(ung);
+      for (const s of sources) await refillRolling(s);
       return;
     }
 
@@ -427,18 +460,21 @@ const ops = {
     await addToNative(target, toGroup);
     await closeTabs(toClose);
     await trimRolling(target);
+    for (const s of sources) await refillRolling(s);
   },
 
   async removeEntries({ entryIds }) {
     const close = [];
+    const groups = new Set();
     for (const id of entryIds) {
       const f = findEntry(id);
       if (!f) continue;
       f.group.entries.splice(f.group.entries.indexOf(f.entry), 1);
-      if (f.entry.tabId != null) close.push(f.entry.tabId);
+      if (f.entry.tabId != null) { close.push(f.entry.tabId); groups.add(f.group); }
     }
     await save();
     await closeTabs(close);
+    for (const g of groups) await refillRolling(g);
   },
 
   async openEntry({ entryId }) {
@@ -648,6 +684,7 @@ api.tabs.onUpdated.addListener((tabId, change, tab) => {
         freshTabs.delete(tabId);
         await save();
         await trimRolling(owner);
+        if (f) await refillRolling(f.group); // alter Bereich: nächstneuester rückt nach
         f = findByTab(tabId);
       }
     }
@@ -655,7 +692,7 @@ api.tabs.onUpdated.addListener((tabId, change, tab) => {
     if (f) {
       const before = f.entry.url + '|' + f.entry.title + '|' + f.entry.favIconUrl;
       refreshEntry(f.entry, tab);
-      let moved = false;
+      let moved = false, movedFrom = null;
       if ('url' in change && TB.isRealUrl(url) && f.entry.tentative) {
         f.entry.tentative = false;
         const m = state.settings.rulesForNew && TB.findRuleGroup(state.groups, url, true);
@@ -663,12 +700,13 @@ api.tabs.onUpdated.addListener((tabId, change, tab) => {
           f.group.entries.splice(f.group.entries.indexOf(f.entry), 1);
           m.entries.push(f.entry);
           moved = m;
+          movedFrom = f.group;
         }
         await save();
       } else if (before !== f.entry.url + '|' + f.entry.title + '|' + f.entry.favIconUrl) {
         await save();
       }
-      if (moved) { await addToNative(moved, [tabId]); await trimRolling(moved); }
+      if (moved) { await addToNative(moved, [tabId]); await trimRolling(moved); await refillRolling(movedFrom); }
       return;
     }
 
@@ -691,9 +729,14 @@ api.tabs.onRemoved.addListener((tabId, info) => enqueue(async () => {
   noAutoAssign.delete(tabId);
   const f = findByTab(tabId);
   if (!f) return;
-  if (info.isWindowClosing) f.entry.tabId = null;     // Fenster zu → Tabs bleiben gespeichert
-  else f.group.entries.splice(f.index, 1);            // Tab bewusst geschlossen → entfernen
+  if (info.isWindowClosing) {                         // Fenster zu → Tabs bleiben gespeichert, kein Nachrücken
+    f.entry.tabId = null;
+    await save();
+    return;
+  }
+  f.group.entries.splice(f.index, 1);                 // Tab bewusst geschlossen → entfernen
   await save();
+  await refillRolling(f.group);                       // rollendes Fenster: nächstneuester rückt nach
 }));
 
 api.tabs.onReplaced?.addListener((added, removed) => enqueue(async () => {
