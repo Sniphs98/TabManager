@@ -29,6 +29,16 @@ function svg(viewBox, shapes) {
   return el;
 }
 const iconX = () => svg('0 0 12 12', [['path', { d: 'M2.5 2.5l7 7M9.5 2.5l-7 7' }]]);
+// Sortier-Icons: Pfeil plus „Zeitachse“ (neueste oben = Pfeil nach unten zu den älteren)
+const iconSortDown = () => svg('0 0 20 20', [['path', { d: 'M6 4v12M3 13l3 3 3-3M12 5h5M12 10h4M12 15h2' }]]);
+const iconSortUp = () => svg('0 0 20 20', [['path', { d: 'M6 16V4M3 7l3-3 3 3M12 5h2M12 10h4M12 15h5' }]]);
+
+// Anzeige-Reihenfolge einer Karte: neueste oben (Standard) oder älteste oben – nach Zeitpunkt des Hinzufügens
+function sortedEntries(g) {
+  const list = [...g.entries].sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
+  return g.sortDir === 'oldest' ? list.reverse() : list;
+}
+
 const iconPin = () => svg('0 0 20 20', [['path', { d: 'M7 3h6l-1 5 3 3H5l3-3-1-5zM10 11v6' }]]);
 const iconMore = () => svg('0 0 20 20', [4.5, 10, 15.5].map(cx => ['circle', { cx, cy: 10, r: 1.1 }]));
 
@@ -294,7 +304,7 @@ function renderBoard(tabById) {
 
     const listEl = h('div', { class: 'list', dataset: { scroll: g.id } });
     if (!g.entries.length) listEl.append(h('div', { class: 'empty' }, 'Tabs hierher ziehen'));
-    for (const e of g.entries) {
+    for (const e of sortedEntries(g)) {
       const t = e.tabId != null ? tabById.get(e.tabId) : null;
       listEl.append(itemEl({
         key: 'e:' + e.id,
@@ -317,6 +327,12 @@ function renderBoard(tabById) {
             title: isFocus ? 'Neue Tabs landen hier' : 'Neue Tabs hier einsortieren',
             onclick: () => send('setFocus', { groupId: g.id }).catch(fail)
           }, h('span', { 'aria-hidden': 'true' }, isFocus ? '★' : '☆')) : null,
+          g.entries.length > 1 ? h('button', {
+            class: 'ghost-btn sort-btn', type: 'button',
+            title: g.sortDir === 'oldest' ? 'Älteste oben – klicken für neueste oben' : 'Neueste oben – klicken für älteste oben',
+            'aria-label': `${g.name}: ${g.sortDir === 'oldest' ? 'älteste' : 'neueste'} oben. Reihenfolge umdrehen`,
+            onclick: () => send('updateGroup', { groupId: g.id, patch: { sortDir: g.sortDir === 'oldest' ? 'newest' : 'oldest' } }).catch(fail)
+          }, g.sortDir === 'oldest' ? iconSortUp() : iconSortDown()) : null,
           h('button', { class: 'ghost-btn', type: 'button', title: 'Bearbeiten', 'aria-label': `${g.name} bearbeiten`, onclick: () => openEdit(g.id) }, iconMore()),
           toggle
         ),
@@ -517,18 +533,8 @@ document.addEventListener('keydown', ev => {
 
 /* ───────── Drag & Drop ───────── */
 
-const dropLine = h('div', { class: 'drop-line' });
-
 function clearDropUI() {
-  dropLine.remove();
   $$('.drop-target, .drop-before, .drop-after').forEach(el => el.classList.remove('drop-target', 'drop-before', 'drop-after'));
-}
-function itemBefore(list, y) {
-  for (const el of $$('.item:not(.ghost):not(.hidden)', list)) {
-    const r = el.getBoundingClientRect();
-    if (y < r.top + r.height / 2) return el;
-  }
-  return null;
 }
 
 document.addEventListener('dragstart', ev => {
@@ -567,14 +573,8 @@ document.addEventListener('dragover', ev => {
   ev.preventDefault();
   ev.dataTransfer.dropEffect = 'move';
   $$('.drop-target').forEach(el => el !== zone && el.classList.remove('drop-target'));
-  if (zone.classList.contains('card')) {
-    const list = $('.list', zone);
-    const before = itemBefore(list, ev.clientY);
-    if (dropLine.parentNode !== list || dropLine.nextSibling !== before) list.insertBefore(dropLine, before);
-  } else {
-    dropLine.remove();
-    zone.classList.add('drop-target');
-  }
+  // Karten sind nach Alter sortiert → keine Einfügeposition, die ganze Karte ist das Ziel
+  zone.classList.add('drop-target');
 });
 
 document.addEventListener('drop', async ev => {
@@ -596,11 +596,7 @@ document.addEventListener('drop', async ev => {
   } else {
     const zone = ev.target.closest('.card, .inbox');
     if (zone && zone.classList.contains('card')) {
-      const list = $('.list', zone);
-      let next = dropLine.parentNode === list ? dropLine.nextElementSibling : null;
-      while (next && (!next.classList.contains('item') || next.classList.contains('ghost'))) next = next.nextElementSibling;
-      const beforeId = next && next.dataset.key.startsWith('e:') ? next.dataset.key.slice(2) : null;
-      job = () => moveKeys(keys, zone.dataset.group, beforeId);
+      job = () => moveKeys(keys, zone.dataset.group, null);
     } else if (zone) {
       job = () => moveKeys(keys, null);
     }

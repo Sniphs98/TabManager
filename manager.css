@@ -273,7 +273,6 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round
 }
 
 /* Drag & Drop */
-.drop-line { height: 2px; margin: 1px 8px; border-radius: 2px; background: var(--accent); pointer-events: none; }
 .inbox.drop-target, .card.drop-target { box-shadow: 0 0 0 2px var(--accent), var(--shadow); }
 .card.drop-before { box-shadow: 0 -4px 0 0 var(--accent), var(--shadow); }
 .card.drop-after { box-shadow: 0 4px 0 0 var(--accent), var(--shadow); }
@@ -384,7 +383,7 @@ code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11px; 
 @media (forced-colors: active) {
   .card-head::before, .card-title .dot, .state { forced-color-adjust: none; }
   .item.selected { outline: 2px solid Highlight; }
-  .drop-line { background: Highlight; }
+  .card.drop-target, .inbox.drop-target { outline: 2px solid Highlight; }
   .toggle { border: 1px solid ButtonText; }
   .toggle:checked { background: Highlight; }
 }
