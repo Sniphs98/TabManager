@@ -63,6 +63,10 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round
 }
 .brand { margin: 0; display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; letter-spacing: -0.02em; }
 .brand img { border-radius: 6px; }
+.app-version { color: var(--muted); font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; letter-spacing: 0; }
+.about { margin: 16px 0 0; color: var(--muted); font-size: 11px; text-align: center; }
+.about a { color: var(--accent); text-decoration: none; }
+.about a:hover { text-decoration: underline; }
 .search {
   flex: 1; max-width: 420px; margin: 0 auto;
   display: flex; align-items: center; gap: 6px;

@@ -813,6 +813,9 @@ for (const ev of ['onCreated', 'onRemoved', 'onUpdated', 'onMoved', 'onAttached'
 
 (async function init() {
   buildSwatches();
+  // Installierte Version (aus manifest.json) neben dem Titel und in den Einstellungen
+  const version = 'v' + api.runtime.getManifest().version;
+  for (const el of $$('[data-version]')) el.textContent = version;
   try {
     [state, tabs] = await Promise.all([send('getState'), api.tabs.query({})]);
     render();
