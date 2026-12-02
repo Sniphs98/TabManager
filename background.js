@@ -795,8 +795,16 @@ api.alarms.onAlarm.addListener(a => {
   if (a.name === 'backup') enqueue(() => snapshot('Automatisch'));
 });
 
-// Bei jedem Start: Stand vor dem Abgleich sichern, dann Tabs neu zuordnen
+/* Abgleich nur EINMAL pro Browser-Sitzung (Browserstart, Installation, Update) – nicht bei jedem
+   Aufwachen des Hintergrunds. Chrome/Brave beenden ihn nach ~30 s Ruhe; wacht er wegen eines
+   geschlossenen Tabs auf, hätte der Abgleich diesen Tab sonst als „nicht mehr offen“ nur gespeichert,
+   bevor tabs.onRemoved ihn entfernen und das rollende Fenster nachrücken lassen konnte.
+   storage.session wird beim Beenden des Browsers und beim Neuladen der Erweiterung geleert. */
 enqueue(async () => {
+  let done = false;
+  try { done = !!(await api.storage.session.get('reconciled')).reconciled; } catch {}
+  if (done) return;
   await snapshot('Beim Start');
   await reconcile();
+  try { await api.storage.session.set({ reconciled: true }); } catch {}
 });
