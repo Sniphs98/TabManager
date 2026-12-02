@@ -20,7 +20,7 @@ const BACKUP_KEEP = 30;
 function newGroup(name, color, rules) {
   // openLimit 0 = beim Einschalten alle öffnen, sonst nur N (neueste/älteste) + angepinnte
   // rolling: bei „die neuesten N“ immer nur N offen halten (Standard: an)
-  return { id: TB.uid(), name, color, rules: rules || [], active: false, entries: [], openLimit: 0, openOrder: 'newest', rolling: true };
+  return { id: TB.uid(), name, color, rules: rules || [], active: false, entries: [], openLimit: 0, openOrder: 'newest', rolling: true, sortDir: 'newest' };
 }
 
 /* Welche gespeicherten Einträge öffnet der Schalter?
@@ -102,7 +102,7 @@ async function load() {
     state.settingsRev = 2;
     await save();
   }
-  state.groups = (state.groups || []).map(g => ({ rules: [], entries: [], active: false, color: 'grey', openLimit: 0, openOrder: 'newest', rolling: true, ...g }));
+  state.groups = (state.groups || []).map(g => ({ rules: [], entries: [], active: false, color: 'grey', openLimit: 0, openOrder: 'newest', rolling: true, sortDir: 'newest', ...g }));
   // Einträge ohne Zeitstempel (ältere Versionen): Reihenfolge in der Liste = Reihenfolge des Hinzufügens
   const base = Date.now();
   for (const g of state.groups) g.entries.forEach((e, i) => { if (!e.addedAt) e.addedAt = base - (g.entries.length - i) * 1000; });
@@ -270,7 +270,7 @@ async function snapshot(reason) {
     reason,
     groups: state.groups.map(g => ({
       id: g.id, name: g.name, color: g.color, rules: g.rules, active: g.active,
-      openLimit: g.openLimit, openOrder: g.openOrder, rolling: g.rolling,
+      openLimit: g.openLimit, openOrder: g.openOrder, rolling: g.rolling, sortDir: g.sortDir,
       entries: g.entries.map(e => ({ id: e.id, url: e.url, title: e.title, favIconUrl: e.favIconUrl, addedAt: e.addedAt, pin: e.pin }))
     })),
     unsorted: tabs.filter(t => !assigned.has(t.id) && !t.incognito && TB.isRealUrl(tabUrl(t)))
@@ -490,7 +490,7 @@ const ops = {
     const g = getGroup(groupId);
     if (!g) return;
     const metaChanged = (patch.name != null && patch.name !== g.name) || (patch.color != null && patch.color !== g.color);
-    for (const k of ['name', 'color', 'rules', 'openLimit', 'openOrder', 'rolling']) if (patch[k] != null) g[k] = patch[k];
+    for (const k of ['name', 'color', 'rules', 'openLimit', 'openOrder', 'rolling', 'sortDir']) if (patch[k] != null) g[k] = patch[k];
     await save();
     if (metaChanged) await syncNativeMeta(g);
     await trimRolling(g); // neues Limit gilt sofort
@@ -565,6 +565,7 @@ async function importGroups(groups, unsorted, date) {
     rules: Array.isArray(g.rules) ? g.rules : [], active: false,
     openLimit: Math.max(0, Number(g.openLimit) || 0), openOrder: g.openOrder === 'oldest' ? 'oldest' : 'newest',
     rolling: g.rolling !== false,
+    sortDir: g.sortDir === 'oldest' ? 'oldest' : 'newest',
     entries: (g.entries || []).filter(e => e && e.url).map((e, i, all) => ({
       id: e.id || TB.uid(), url: e.url, title: e.title || '', favIconUrl: e.favIconUrl || '', tabId: null,
       addedAt: e.addedAt || Date.now() - (all.length - i) * 1000, pin: !!e.pin

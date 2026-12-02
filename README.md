@@ -61,6 +61,8 @@ Selbst bauen: `node scripts/build.mjs` (braucht Node 18+ und `zip`), danach lieg
 - **Regeln** (Bereich → `···`): z. B. `youtube.com`. **Automatisch sortieren** sortiert alle passenden
   unsortierten Tabs auf einmal ein.
 - Klick auf einen Tab in einem Bereich: offener Tab → hinspringen; gespeicherter Tab → öffnen.
+- **Reihenfolge in einer Karte:** standardmäßig **neueste oben** (zuletzt in den Bereich gekommen).
+  Der Pfeil-Knopf im Kartenkopf schaltet auf **älteste oben** um, die Einstellung gilt pro Bereich.
 - Bereiche umsortieren: am Titel ziehen.
 
 ## Datensicherheit
