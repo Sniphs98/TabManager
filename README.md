@@ -52,6 +52,8 @@ Selbst bauen: `node scripts/build.mjs` (braucht Node 18+ und `zip`), danach lieg
 - **Rollendes Fenster** (Standard: an, bei „die neuesten N“): Es bleiben immer nur N Tabs offen.
   Kommt ein neuer Tab in den Bereich, wird der älteste offene gespeichert und geschlossen –
   nie angepinnte und nie der gerade angezeigte. Ein Tab, den du von Hand aus der Karte öffnest, zählt als neu.
+  Schließt du einen offenen Tab des Bereichs (oder entfernst/verschiebst ihn), **rückt der nächstneueste
+  gespeicherte nach**, sodass wieder N offen sind. Beim Schließen eines ganzen Fensters rückt nichts nach.
 - Ein Tab, den du in einen **ausgeschalteten** Bereich ziehst, wird gespeichert und geschlossen.
 - **Neue Tabs** kommen nur in einen Bereich, wenn sie **in dessen Tabgruppe** entstehen:
   „Neuer Tab in Gruppe“, ein Link aus einem Tab der Gruppe, oder du ziehst den Tab in der Tableiste
