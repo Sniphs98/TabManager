@@ -3,7 +3,9 @@
  * Wird vom echten Hintergrund (src/background.ts) UND von den Tests benutzt –
  * der einzige Unterschied ist die Browser-Schicht (Live vs. Fake).
  */
-import { Cause, Effect, Layer } from "effect"
+import * as Cause from "effect/Cause"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
 import type { BrowserTab, RemoveInfo, TabChangeInfo } from "../domain/types.js"
 import type { Browser } from "../services/Browser.js"
 import { type Ids, IdsLive, Lock, LockLive, Store, StoreLive } from "../services/Store.js"
@@ -21,13 +23,13 @@ export const appLayer = (browser: Layer.Layer<Browser>, ids: Layer.Layer<Ids> = 
 /** Nacheinander ausführen (Sperre) und Fehler mit Namen protokollieren. */
 export const serial = <A, E, R>(name: string, self: Effect.Effect<A, E, R>) =>
   Effect.flatMap(Lock, (lock) => lock.run(self)).pipe(
-    Effect.tapErrorCause((cause) => Cause.isInterruptedOnly(cause) ? Effect.void : Effect.logError(`[${name}] fehlgeschlagen`, cause)),
+    Effect.tapCause((cause) => Cause.hasInterruptsOnly(cause) ? Effect.void : Effect.logError(`[${name}] fehlgeschlagen`, cause)),
     Effect.withLogSpan(name)
   )
 
 /** Ereignis-Handler dürfen den Hintergrund nie zum Absturz bringen: Fehler werden protokolliert und geschluckt. */
 const event = <E, R>(name: string, self: Effect.Effect<void, E, R>) =>
-  serial(name, self).pipe(Effect.catchAllCause(() => Effect.void))
+  serial(name, self).pipe(Effect.catchCause(() => Effect.void))
 
 export const onTabCreated = (tab: BrowserTab) => event("tabs.onCreated", Ev.onTabCreated(tab))
 export const onTabUpdated = (tabId: number, change: TabChangeInfo, tab: BrowserTab) =>
@@ -48,7 +50,7 @@ export interface Response {
 export const respond = (raw: unknown): Effect.Effect<Response, never, AppServices> =>
   serial(`Nachricht ${(raw as { type?: string })?.type ?? "?"}`, Msg.run(raw)).pipe(
     Effect.map((result): Response => ({ ok: true, result })),
-    Effect.catchAllCause((cause) => {
+    Effect.catchCause((cause) => {
       const err = Cause.squash(cause) as { message?: string }
       return Effect.succeed<Response>({ ok: false, error: String(err?.message ?? err) })
     })

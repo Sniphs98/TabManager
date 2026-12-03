@@ -1,5 +1,5 @@
 /** Fachliche Fehler – erscheinen als verständliche Meldung auf der Verwaltungsseite. */
-import { Data } from "effect"
+import * as Data from "effect/Data"
 
 export class GroupNotFound extends Data.TaggedError("GroupNotFound")<{ readonly groupId: string }> {
   override get message() { return "Bereich nicht gefunden" }

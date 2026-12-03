@@ -1,4 +1,4 @@
-import { Either } from "effect"
+import { Result } from "effect"
 import { describe, expect, it } from "vitest"
 import * as L from "../../src/domain/logic.js"
 import { decodeImportFile, decodeState, type Entry, type Group } from "../../src/domain/model.js"
@@ -45,7 +45,7 @@ describe("Limit, Pins, rollendes Fenster", () => {
 
 describe("Migration", () => {
   it("v0.2: neue-Tab-Einstellungen aus, v0.4: Zeitstempel aus Listenreihenfolge", () => {
-    const s = Either.getOrThrow(decodeState({
+    const s = Result.getOrThrow(decodeState({
       settings: { autoAssignNew: true, rulesForNew: true },
       groups: [{ id: "g", entries: [{ id: "1", url: "https://a/" }, { id: "2", url: "https://b/" }] }]
     }))
@@ -56,22 +56,23 @@ describe("Migration", () => {
     expect(L.migrate(s, 20_000)).toBe(false) // zweites Mal: nichts zu tun
   })
 
-  it("Standardwerte für fehlende Felder, unbekannte Felder bleiben erhalten", () => {
-    const s = Either.getOrThrow(decodeState({ groups: [{ id: "g", name: "X", zukunft: 42 }] }))
+  it("Standardwerte für fehlende Felder; unbekannte Felder werden entfernt (Effect 4)", () => {
+    const s = Result.getOrThrow(decodeState({ groups: [{ id: "g", name: "X", zukunft: 42 }] }))
     expect(s.groups[0]).toMatchObject({ openLimit: 0, openOrder: "newest", rolling: true, sortDir: "newest", entries: [] })
-    expect((s.groups[0] as any).zukunft).toBe(42)
+    expect(s.settings).toEqual({ autoAssignNew: false, rulesForNew: false, useNativeGroups: true, lazyLoad: true })
+    expect((s.groups[0] as any).zukunft).toBeUndefined()
   })
 
   it("kaputter Zustand → Fehlermeldung mit Pfad", () => {
     const r = decodeState({ groups: [{ id: "g", entries: [{ id: "1", url: 5 }] }] })
-    expect(Either.isLeft(r)).toBe(true)
-    if (Either.isLeft(r)) expect(r.left).toContain("url")
+    expect(Result.isFailure(r)).toBe(true)
+    if (Result.isFailure(r)) expect(r.failure).toContain("url")
   })
 })
 
 describe("Abgleich nach Browserstart", () => {
   it("bindet offene Einträge per Adresse neu, der Rest wird gespeichert", () => {
-    const s = Either.getOrThrow(decodeState({
+    const s = Result.getOrThrow(decodeState({
       groups: [{ id: "g", entries: [
         { id: "1", url: "https://a/", tabId: 1 }, // alte ID, Tab ist mit neuer ID wieder offen
         { id: "2", url: "https://b/", tabId: 2 }, // nicht mehr offen
@@ -94,7 +95,7 @@ describe("Import", () => {
   })
 
   it("Import-Datei ohne groups ist ungültig", () => {
-    expect(Either.isLeft(decodeImportFile({ foo: 1 }))).toBe(true)
+    expect(Result.isFailure(decodeImportFile({ foo: 1 }))).toBe(true)
   })
 
   it("Wiederhergestellt: nur Tabs, die heute nicht offen sind", () => {
@@ -106,7 +107,7 @@ describe("Import", () => {
 
 describe("Sicherung", () => {
   it("enthält Bereiche und unsortierte echte Tabs, Signatur erkennt „unverändert“", () => {
-    const s = Either.getOrThrow(decodeState({ groups: [{ id: "g", entries: [{ id: "1", url: "https://a/", tabId: 1 }] }] }))
+    const s = Result.getOrThrow(decodeState({ groups: [{ id: "g", entries: [{ id: "1", url: "https://a/", tabId: 1 }] }] }))
     const tabs = [tab(1, "https://a/"), tab(2, "https://frei/"), tab(3, "chrome://newtab/")]
     const a = L.buildSnapshot(s, tabs, 1, "x")
     expect(a.unsorted.map((u) => u.url)).toEqual(["https://frei/"])

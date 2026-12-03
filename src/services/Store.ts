@@ -7,14 +7,20 @@
  * - Kaputte gespeicherte Daten werden NICHT stillschweigend überschrieben, sondern vorher
  *   unter `corruptState` gesichert und mit genauer Fehlermeldung protokolliert.
  */
-import { Clock, Context, Effect, Either, Layer, Ref } from "effect"
+import * as Clock from "effect/Clock"
+import * as Context from "effect/Context"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Ref from "effect/Ref"
+import * as Result from "effect/Result"
+import * as Semaphore from "effect/Semaphore"
 import { defaultState, migrate } from "../domain/logic.js"
 import { type AppState, decodeState } from "../domain/model.js"
 import { Browser, type BrowserError } from "./Browser.js"
 
 /* ───────── IDs ───────── */
 
-export class Ids extends Context.Tag("TabBereiche/Ids")<Ids, { readonly next: Effect.Effect<string> }>() {}
+export class Ids extends Context.Service<Ids, { readonly next: Effect.Effect<string> }>()("TabBereiche/Ids") {}
 
 export const IdsLive = Layer.succeed(Ids, {
   next: Effect.sync(() =>
@@ -53,7 +59,7 @@ export interface StoreApi {
   readonly freshTabs: SessionSet
 }
 
-export class Store extends Context.Tag("TabBereiche/Store")<Store, StoreApi>() {}
+export class Store extends Context.Service<Store, StoreApi>()("TabBereiche/Store") {}
 
 export const StoreLive = Layer.effect(
   Store,
@@ -75,9 +81,9 @@ export const StoreLive = Layer.effect(
         return fresh
       }
       const decoded = decodeState(raw)
-      if (Either.isLeft(decoded)) {
+      if (Result.isFailure(decoded)) {
         // Nie still überschreiben: Rohdaten sichern, Fehler mit Pfad protokollieren, dann neu anfangen
-        yield* Effect.logError(`Gespeicherter Zustand ungültig – gesichert als „corruptState“:\n${decoded.left}`)
+        yield* Effect.logError(`Gespeicherter Zustand ungültig – gesichert als „corruptState“:\n${decoded.failure}`)
         yield* browser.local.set({ corruptState: { time: now, raw } })
         const uids = yield* Effect.all(Array.from({ length: 4 }, () => ids.next))
         let i = 0
@@ -85,7 +91,7 @@ export const StoreLive = Layer.effect(
         yield* persist(fresh)
         return fresh
       }
-      const state = decoded.right
+      const state = decoded.success
       if (migrate(state, now)) yield* persist(state)
       return state
     })
@@ -96,7 +102,7 @@ export const StoreLive = Layer.effect(
 
     const setRefs: Array<Ref.Ref<Set<number> | null>> = []
     const makeSet = (key: string): SessionSet => {
-      const setRef = Ref.unsafeMake<Set<number> | null>(null)
+      const setRef = Ref.makeUnsafe<Set<number> | null>(null)
       setRefs.push(setRef)
       const current = Effect.flatMap(Ref.get(setRef), (s) =>
         s ? Effect.succeed(s) : browser.session.get<Array<number>>(key).pipe(
@@ -105,7 +111,7 @@ export const StoreLive = Layer.effect(
           Effect.tap((loaded) => Ref.set(setRef, loaded))
         )
       )
-      const write = (s: Set<number>) => browser.session.set({ [key]: [...s] }).pipe(Effect.catchAll(() => Effect.void))
+      const write = (s: Set<number>) => browser.session.set({ [key]: [...s] }).pipe(Effect.catch(() => Effect.void))
       return {
         has: (id) => Effect.map(current, (s) => s.has(id)),
         add: (id) => Effect.flatMap(current, (s) => { s.add(id); return write(s) }),
@@ -132,9 +138,9 @@ export interface LockApi {
   readonly run: <A, E, R>(self: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
 }
 
-export class Lock extends Context.Tag("TabBereiche/Lock")<Lock, LockApi>() {}
+export class Lock extends Context.Service<Lock, LockApi>()("TabBereiche/Lock") {}
 
 export const LockLive = Layer.effect(
   Lock,
-  Effect.map(Effect.makeSemaphore(1), (sem) => ({ run: (self) => sem.withPermits(1)(self) }))
+  Effect.map(Semaphore.make(1), (sem) => ({ run: (self) => sem.withPermits(1)(self) }))
 )

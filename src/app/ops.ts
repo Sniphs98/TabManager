@@ -3,7 +3,9 @@
  * Jede Aktion ist ein Effect; die Sperre (Lock) sorgt in main.ts dafür, dass sie nacheinander laufen.
  * Hinweis: Aktionen rufen sich gegenseitig direkt auf (autoSort → assign) – ohne erneut zu sperren.
  */
-import { Effect, Either, Option } from "effect"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
+import * as Result from "effect/Result"
 import * as L from "../domain/logic.js"
 import { type Backup, type BackupSummary, decodeImportFile, type Group, type Settings } from "../domain/model.js"
 import { findRuleGroup } from "../shared/rules.js"
@@ -213,7 +215,7 @@ export const openEntry = (entryId: string) => Effect.gen(function*() {
     const t = yield* tabOption(e.tabId)
     if (Option.isSome(t)) {
       yield* browser.tabs.update(t.value.id, { active: true })
-      yield* browser.windows.focus(t.value.windowId).pipe(Effect.orElse(() => Effect.void))
+      yield* browser.windows.focus(t.value.windowId).pipe(Effect.catch(() => Effect.void))
       return
     }
     e.tabId = null
@@ -246,7 +248,7 @@ export const autoSort = Effect.gen(function*() {
 export interface GroupInput {
   name?: string
   color?: string
-  rules?: Array<string>
+  rules?: ReadonlyArray<string>
   openLimit?: number
   openOrder?: "newest" | "oldest"
   rolling?: boolean
@@ -255,7 +257,7 @@ export interface GroupInput {
 
 export const createGroup = (input: GroupInput) => Effect.gen(function*() {
   const state = yield* getState
-  const g = L.newGroup(yield* uid, input.name || "Neuer Bereich", input.color || "grey", input.rules || [])
+  const g = L.newGroup(yield* uid, input.name || "Neuer Bereich", input.color || "grey", [...(input.rules || [])])
   g.openLimit = Math.max(0, Number(input.openLimit) || 0)
   g.openOrder = input.openOrder === "oldest" ? "oldest" : "newest"
   g.rolling = input.rolling !== false
@@ -271,7 +273,7 @@ export const updateGroup = (groupId: string, patch: GroupInput) => Effect.gen(fu
   const metaChanged = (patch.name != null && patch.name !== g.name) || (patch.color != null && patch.color !== g.color)
   if (patch.name != null) g.name = patch.name
   if (patch.color != null) g.color = patch.color
-  if (patch.rules != null) g.rules = patch.rules
+  if (patch.rules != null) g.rules = [...patch.rules]
   if (patch.openLimit != null) g.openLimit = patch.openLimit
   if (patch.openOrder != null) g.openOrder = patch.openOrder
   if (patch.rolling != null) g.rolling = patch.rolling
@@ -341,8 +343,8 @@ export const restoreBackup = (time: number) => Effect.gen(function*() {
 
 export const importState = (data: unknown) => Effect.gen(function*() {
   const decoded = decodeImportFile(data)
-  if (Either.isLeft(decoded)) return yield* Effect.fail(new InvalidImport({ reason: decoded.left }))
-  const file = decoded.right
+  if (Result.isFailure(decoded)) return yield* Effect.fail(new InvalidImport({ reason: decoded.failure }))
+  const file = decoded.success
   yield* snapshot("Vor dem Import")
   yield* importGroups(file.groups, file.unsorted ?? [], null)
   const state = yield* getState

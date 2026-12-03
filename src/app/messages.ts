@@ -3,25 +3,29 @@
  * Jede Anfrage wird mit Schema geprüft: Fehlt ein Feld oder hat es den falschen Typ,
  * gibt es eine klare Fehlermeldung mit Pfad statt eines späteren, rätselhaften Absturzes.
  */
-import { Effect, Either, ParseResult, Schema } from "effect"
-import { SettingsPatch } from "../domain/model.js"
+import * as Effect from "effect/Effect"
+import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
+import { formatSchemaError, Order, SettingsPatch } from "../domain/model.js"
 import { InvalidRequest } from "./errors.js"
 import * as Ops from "./ops.js"
 
 const Id = Schema.String
 const Ids = Schema.Array(Schema.String)
-const OptBefore = Schema.optional(Schema.NullOr(Schema.String))
-const GroupInput = Schema.partial(Schema.Struct({
-  name: Schema.String,
-  color: Schema.String,
-  rules: Schema.mutable(Schema.Array(Schema.String)),
-  openLimit: Schema.Number,
-  openOrder: Schema.Literal("newest", "oldest"),
-  rolling: Schema.Boolean,
-  sortDir: Schema.Literal("newest", "oldest")
-}))
+const OptBefore = Schema.optionalKey(Schema.NullOr(Schema.String))
+/** Felder eines Bereichs, alle optional (anlegen / ändern) */
+const groupInputFields = {
+  name: Schema.optionalKey(Schema.String),
+  color: Schema.optionalKey(Schema.String),
+  rules: Schema.optionalKey(Schema.Array(Schema.String)),
+  openLimit: Schema.optionalKey(Schema.Number),
+  openOrder: Schema.optionalKey(Order),
+  rolling: Schema.optionalKey(Schema.Boolean),
+  sortDir: Schema.optionalKey(Order)
+}
+const GroupInput = Schema.Struct(groupInputFields)
 
-const msg = <T extends string, F extends Schema.Struct.Fields>(type: T, fields: F) =>
+const msg = <const T extends string, const F extends Schema.Struct.Fields>(type: T, fields: F) =>
   Schema.Struct({ type: Schema.Literal(type), ...fields })
 
 /** Alle Anfrage-Arten, je mit eigenem Schema (so zeigt eine Fehlermeldung nur das Relevante). */
@@ -36,7 +40,7 @@ const Requests = {
   removeEntries: msg("removeEntries", { entryIds: Ids }),
   openEntry: msg("openEntry", { entryId: Id }),
   autoSort: msg("autoSort", {}),
-  createGroup: Schema.extend(msg("createGroup", {}), GroupInput),
+  createGroup: msg("createGroup", groupInputFields),
   updateGroup: msg("updateGroup", { groupId: Id, patch: GroupInput }),
   deleteGroup: msg("deleteGroup", { groupId: Id }),
   reorderGroups: msg("reorderGroups", { order: Ids }),
@@ -50,16 +54,14 @@ const Requests = {
 type Requests = typeof Requests
 export type Request = { [K in keyof Requests]: Requests[K]["Type"] }[keyof Requests]
 
-/** Kurze Fehlermeldung mit Pfad, z. B. „groupId: is missing“. */
-const formatIssues = (e: ParseResult.ParseError) =>
-  ParseResult.ArrayFormatter.formatErrorSync(e).map((i) => `${i.path.join(".") || "(Anfrage)"}: ${i.message}`).join("; ")
-
-export const decodeRequest = (raw: unknown): Either.Either<Request, InvalidRequest> => {
+/** Anfrage prüfen – Fehlermeldung kurz und mit Pfad, z. B. „activate – groupId: Missing key“. */
+export const decodeRequest = (raw: unknown): Result.Result<Request, InvalidRequest> => {
   const type = (raw as { type?: unknown } | null)?.type
   const schema = typeof type === "string" && Object.hasOwn(Requests, type) ? Requests[type as keyof Requests] : null
-  if (!schema) return Either.left(new InvalidRequest({ detail: `unbekannte Art „${String(type)}“` }))
-  return (Schema.decodeUnknownEither(schema as Schema.Schema<Request>, { onExcessProperty: "ignore" })(raw)).pipe(
-    Either.mapLeft((e) => new InvalidRequest({ detail: `${String(type)} – ${formatIssues(e)}` }))
+  if (!schema) return Result.fail(new InvalidRequest({ detail: `unbekannte Art „${String(type)}“` }))
+  const decode = Schema.decodeUnknownResult(schema as unknown as Schema.Codec<Request, unknown>, { errors: "all" })
+  return decode(raw).pipe(
+    Result.mapError((e) => new InvalidRequest({ detail: `${String(type)} – ${formatSchemaError(e)}` }))
   )
 }
 
@@ -97,4 +99,4 @@ export const isKnownType = (raw: unknown): boolean => {
 }
 
 export const run = (raw: unknown) =>
-  Effect.flatMap(decodeRequest(raw), (req) => handle(req) as Effect.Effect<unknown, unknown, Ops.Services>)
+  Effect.flatMap(Effect.fromResult(decodeRequest(raw)), (req) => handle(req) as Effect.Effect<unknown, unknown, Ops.Services>)

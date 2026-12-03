@@ -6,7 +6,9 @@
  * unterstützt …), werden hier AUSDRÜCKLICH abgefangen und als Warnung protokolliert.
  * Alles andere (z. B. Speichern schlägt fehl) läuft als typisierter Fehler nach oben.
  */
-import { Clock, Effect, Option } from "effect"
+import * as Clock from "effect/Clock"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
 import * as L from "../domain/logic.js"
 import type { AppState, Entry, Group } from "../domain/model.js"
 import type { BrowserTab } from "../domain/types.js"
@@ -17,7 +19,7 @@ export const BACKUP_KEEP = 30
 
 /** Fehler eines optionalen Schritts protokollieren und weitermachen. */
 const soft = <A, E, R>(label: string, self: Effect.Effect<A, E, R>, fallback: A) =>
-  self.pipe(Effect.catchAll((e) => Effect.as(Effect.logWarning(label, e), fallback)))
+  self.pipe(Effect.catch((e) => Effect.as(Effect.logWarning(label, e), fallback)))
 
 export const now = Clock.currentTimeMillis
 export const uid = Effect.flatMap(Ids, (ids) => ids.next)
@@ -71,7 +73,7 @@ export const openTab = (entry: Entry, windowId: number, active = false) => Effec
   }
   return yield* b.tabs.create(props).pipe(
     Effect.map(Option.some),
-    Effect.catchAll((e) => Effect.as(Effect.logWarning(`Tab konnte nicht geöffnet werden: ${entry.url}`, e), Option.none<BrowserTab>()))
+    Effect.catch((e) => Effect.as(Effect.logWarning(`Tab konnte nicht geöffnet werden: ${entry.url}`, e), Option.none<BrowserTab>()))
   )
 })
 
@@ -226,7 +228,7 @@ export const reconcileOncePerSession = Effect.gen(function*() {
   const state = yield* getState
   const tabs = yield* b.tabs.query({})
   if (L.reconcile(state, tabs)) yield* save
-  yield* b.session.set({ reconciled: true }).pipe(Effect.orElse(() => Effect.void))
+  yield* b.session.set({ reconciled: true }).pipe(Effect.catch(() => Effect.void))
   return true
 })
 

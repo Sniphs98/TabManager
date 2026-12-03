@@ -84,8 +84,12 @@ die entpackten Ordner `dist/chrome` bzw. `dist/firefox` in `dist/`. Siehe [Entwi
 
 ## Entwicklung
 
-Die Hintergrund-Logik ist in **TypeScript mit [Effect 3](https://effect.website)** geschrieben und wird mit
+Die Hintergrund-Logik ist in **TypeScript mit [Effect 4](https://effect.website)** geschrieben und wird mit
 esbuild gebündelt. Die Verwaltungsseite (`manager.*`) ist schlichtes HTML/CSS/JavaScript.
+
+> **Wichtig für kleine Bündel:** Effect immer aus den Einzelmodulen importieren
+> (`import * as Effect from "effect/Effect"`), **nicht** aus `"effect"`. Über das Sammelmodul
+> landen ungenutzte Teile im Bündel (gemessen: Schema allein 319 KB statt 76 KB).
 
 ```bash
 npm ci                 # Abhängigkeiten
