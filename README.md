@@ -18,17 +18,19 @@ Jedes Release enthält zwei Dateien:
 | `tab-bereiche-chrome-<version>.zip` | Chrome, Edge, Brave, Vivaldi, Opera |
 | `tab-bereiche-firefox-<version>.zip` | Firefox |
 
-Selbst bauen: `node scripts/build.mjs` (braucht Node 18+ und `zip`), danach liegen beide ZIPs in `dist/`.
+Selbst bauen: `npm ci && npm run build` (braucht Node 20+ und `zip`), danach liegen beide ZIPs und
+die entpackten Ordner `dist/chrome` bzw. `dist/firefox` in `dist/`. Siehe [Entwicklung](#entwicklung).
 
 ## Installieren
 
 **Chrome / Edge / Brave**
 1. `chrome://extensions` öffnen → oben rechts **Entwicklermodus** einschalten
-2. **Entpackte Erweiterung laden** → diesen Ordner `tab-bereiche` wählen
+2. **Entpackte Erweiterung laden** → den entpackten Ordner der Chrome-ZIP wählen
+   (oder nach `npm run build` den Ordner `dist/chrome`)
 3. Auf das Icon in der Leiste klicken (oder `Alt+Shift+T`)
 
 **Firefox** (ab 121, Browser-Tabgruppen ab 138)
-1. `about:debugging#/runtime/this-firefox` → **Temporäres Add-on laden…** → `manifest.json` wählen
+1. `about:debugging#/runtime/this-firefox` → **Temporäres Add-on laden…** → die Firefox-ZIP wählen
    (temporär = bis zum Neustart von Firefox. Dauerhaft: über addons.mozilla.org signieren lassen,
    oder Firefox Developer Edition/Nightly mit `xpinstall.signatures.required = false`)
 
@@ -80,11 +82,40 @@ Selbst bauen: `node scripts/build.mjs` (braucht Node 18+ und `zip`), danach lieg
   Auch Tabs, die damals unsortiert waren, sind darin enthalten.
 - ⚙ → **Exportieren / Importieren** als JSON-Datei.
 
-## Dateien
+## Entwicklung
 
-| Datei | Zweck |
+Die Hintergrund-Logik ist in **TypeScript mit [Effect 3](https://effect.website)** geschrieben und wird mit
+esbuild gebündelt. Die Verwaltungsseite (`manager.*`) ist schlichtes HTML/CSS/JavaScript.
+
+```bash
+npm ci                 # Abhängigkeiten
+npm run typecheck      # TypeScript prüfen
+npm test               # Unit-Tests (Effect + Fake-Browser, < 1 s)
+npm run build          # dist/chrome, dist/firefox + ZIPs
+npm run test:e2e       # echte Browser-Tests mit Playwright/Chromium (vorher bauen)
+npm run test:e2e -- --ui   # zusätzlich Oberflächen-Test mit echter Tastatur/Maus (xvfb-run, xdotool)
+```
+
+### Aufbau
+
+| Ort | Inhalt |
 |---|---|
-| `manifest.json` | Erweiterungsbeschreibung (Chrome: `service_worker`, Firefox: `scripts`) |
-| `background.js` | Logik: Speichern, Ein/Aus, Regeln, neue Tabs, Browser-Tabgruppen, Sicherungen |
-| `common.js` | Farben, Regel-Abgleich, Hilfsfunktionen |
-| `manager.html/.css/.js` | Die Verwaltungsseite |
+| `src/background.ts` | Verdrahtung mit dem echten Browser: Listener → Effect-Logik |
+| `src/app/` | Aktionen der Verwaltungsseite (`ops.ts`), Reaktionen auf Browser-Ereignisse (`events.ts`), Bausteine (`tabs.ts`), Nachrichten mit Schema-Prüfung (`messages.ts`), Zusammenbau (`main.ts`) |
+| `src/domain/` | Datenmodell mit `effect/Schema` (`model.ts`) und reine Logik ohne Browser (`logic.ts`) |
+| `src/services/` | `Browser` (echte Browser-API als Service mit typisierten Fehlern), `Store` (Speicher), `Lock` (alle Änderungen nacheinander) |
+| `src/shared/` | Farben und Regeln – auch von der Verwaltungsseite genutzt (`src/common.ts` → globales `TB`) |
+| `src/testing/` | `FakeBrowser` (Browser im Speicher, löst dieselben Ereignisse aus wie ein echter) und Test-Harness |
+| `tests/unit/` | Unit- und Ablauf-Tests gegen den Fake-Browser, inkl. Regressionstests früherer Fehler |
+| `tests/e2e/` | Playwright-Tests mit der gebauten Erweiterung in Chromium |
+
+### Fehlersuche
+
+- **Typisierte Fehler** statt stiller `catch`-Blöcke: Fehlschläge werden mit Namen der Operation protokolliert
+  (DevTools des Service Workers: `chrome://extensions` → Tab-Bereiche → „Service Worker“).
+- **Source-Maps** liegen im Paket: Fehlermeldungen zeigen TypeScript-Dateien und -Zeilen.
+- **Anfragen der Verwaltungsseite** werden geprüft, z. B. „Ungültige Anfrage: activate – groupId: is missing“.
+- **Kaputte gespeicherte Daten** werden nie stillschweigend überschrieben, sondern unter `corruptState` gesichert.
+- In der Service-Worker-Konsole steht `__tabBereiche` zur Verfügung:
+  `await __tabBereiche.state()`, `await __tabBereiche.request({ type: "getBackups" })`,
+  `await __tabBereiche.forget()` (Einschlafen nachstellen).
