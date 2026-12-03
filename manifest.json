@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Tab-Bereiche",
   "short_name": "Tab-Bereiche",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "description": "Tab-Manager mit farbigen Bereichen, Regeln zum automatischen Einsortieren und Bereichen zum Ein- und Ausschalten.",
   "icons": {
     "16": "icons/icon16.png",
@@ -30,8 +30,9 @@
   },
   "browser_specific_settings": {
     "gecko": {
-      "id": "tab-bereiche@local",
+      "id": "tab-bereiche@sniphs98.github.io",
       "strict_min_version": "121.0",
+      "update_url": "https://github.com/Sniphs98/TabManager/releases/latest/download/updates.json",
       "data_collection_permissions": { "required": ["none"] }
     }
   }

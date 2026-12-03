@@ -11,12 +11,13 @@ Fertige Pakete liegen unter **[Releases](../../releases)**:
 - **latest**: wird bei jeder Änderung auf `main` automatisch neu gebaut
 - **vX.Y.Z**: ein festes Release pro Versionsnummer (entsteht, sobald `version` in `manifest.json` erhöht wird)
 
-Jedes Release enthält zwei Dateien:
+Jedes Release enthält:
 
 | Datei | Für |
 |---|---|
 | `tab-bereiche-chrome-<version>.zip` | Chrome, Edge, Brave, Vivaldi, Opera |
-| `tab-bereiche-firefox-<version>.zip` | Firefox |
+| `tab-bereiche-firefox-<version>.xpi` | **Firefox, dauerhaft** – von Mozilla signiert, aktualisiert sich selbst (an den `vX.Y.Z`-Releases) |
+| `tab-bereiche-firefox-<version>.zip` | Firefox, unsigniert (temporäres Laden zum Testen) |
 
 Selbst bauen: `npm ci && npm run build` (braucht Node 20+ und `zip`), danach liegen beide ZIPs und
 die entpackten Ordner `dist/chrome` bzw. `dist/firefox` in `dist/`. Siehe [Entwicklung](#entwicklung).
@@ -30,9 +31,13 @@ die entpackten Ordner `dist/chrome` bzw. `dist/firefox` in `dist/`. Siehe [Entwi
 3. Auf das Icon in der Leiste klicken (oder `Alt+Shift+T`)
 
 **Firefox** (ab 121, Browser-Tabgruppen ab 138)
-1. `about:debugging#/runtime/this-firefox` → **Temporäres Add-on laden…** → die Firefox-ZIP wählen
-   (temporär = bis zum Neustart von Firefox. Dauerhaft: über addons.mozilla.org signieren lassen,
-   oder Firefox Developer Edition/Nightly mit `xpinstall.signatures.required = false`)
+- **Dauerhaft (empfohlen):** Die `.xpi` vom neuesten `vX.Y.Z`-Release in Firefox öffnen (anklicken oder auf
+  ein Firefox-Fenster ziehen) → **Hinzufügen**. Sie ist von Mozilla signiert und bleibt nach Neustarts.
+  Neue Versionen installiert Firefox **automatisch** (oder sofort: `about:addons` → Zahnrad → *Nach Updates suchen*).
+- **Nur zum Testen:** `about:debugging#/runtime/this-firefox` → **Temporäres Add-on laden…** → die Firefox-ZIP
+  (verschwindet beim Neustart von Firefox).
+- Wechsel vom temporären zum dauerhaften Add-on: vorher ⚙ → **Exportieren**, danach ⚙ → **Importieren**
+  (das signierte Add-on hat eine andere Kennung, die gespeicherten Bereiche wandern nicht von selbst mit).
 
 ## So funktioniert's
 
@@ -112,6 +117,23 @@ npm run test:e2e -- --ui   # zusätzlich Oberflächen-Test mit echter Tastatur/M
 | `src/testing/` | `FakeBrowser` (Browser im Speicher, löst dieselben Ereignisse aus wie ein echter) und Test-Harness |
 | `tests/unit/` | Unit- und Ablauf-Tests gegen den Fake-Browser, inkl. Regressionstests früherer Fehler |
 | `tests/e2e/` | Playwright-Tests mit der gebauten Erweiterung in Chromium |
+
+### Firefox-Signatur einrichten (einmalig)
+
+Die GitHub Action lässt jede neue Version bei addons.mozilla.org **„selbst verteilt“ (unlisted)** signieren –
+sie erscheint dadurch nicht öffentlich im Store – und hängt die `.xpi` sowie `updates.json` (für die
+automatischen Updates) an das Release `vX.Y.Z`. Dafür braucht sie API-Schlüssel:
+
+1. Bei [addons.mozilla.org](https://addons.mozilla.org) anmelden (kostenloser Firefox-Account) und unter
+   **[Entwickler-Hub → API-Schlüssel](https://addons.mozilla.org/developers/addon/api/key/)** Schlüssel erzeugen.
+2. Im GitHub-Repository unter **Settings → Secrets and variables → Actions** zwei Secrets anlegen:
+   - `AMO_JWT_ISSUER` = „JWT-Aussteller“ (sieht aus wie `user:12345:678`)
+   - `AMO_JWT_SECRET` = „JWT-Geheimnis“
+3. Fertig. Fehlt einem bestehenden Release noch die `.xpi`, unter **Actions → Erweiterung bauen →
+   Run workflow** (Branch `main`) nachholen.
+
+Ohne die Secrets läuft alles wie bisher, die Signatur wird nur übersprungen (Hinweis im Action-Log).
+Mozilla signiert jede Versionsnummer nur **einmal** – für eine neue `.xpi` also `version` in `manifest.json` erhöhen.
 
 ### Fehlersuche
 
