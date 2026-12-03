@@ -271,7 +271,7 @@ describe("Sortieren, Verschieben, Ausschalten", () => {
 describe("Anfragen der Verwaltungsseite", () => {
   it.effect("ungültige Anfragen ergeben klare Fehlermeldungen", () =>
     withApp((app) => Effect.gen(function*() {
-      expect(yield* app.request({ type: "activate" })).toEqual({ ok: false, error: "Ungültige Anfrage: activate – groupId: is missing" })
+      expect(yield* app.request({ type: "activate" })).toEqual({ ok: false, error: "Ungültige Anfrage: activate – groupId: Missing key" })
       expect((yield* app.request({ type: "setPin", entryIds: "x", pin: true })).error).toContain("entryIds")
       expect((yield* app.request({ type: "gibtsnicht" })).error).toContain("unbekannte Art")
       expect(yield* app.request({ type: "activate", groupId: "nein" })).toEqual({ ok: false, error: "Bereich nicht gefunden" })

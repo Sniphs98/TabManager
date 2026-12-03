@@ -2,7 +2,8 @@
  * Reaktionen auf Browser-Ereignisse (Tab angelegt / geändert / geschlossen / ersetzt).
  * Laufen – wie die Aktionen – nacheinander unter der Sperre (siehe main.ts).
  */
-import { Effect, Option } from "effect"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
 import * as L from "../domain/logic.js"
 import type { BrowserTab, RemoveInfo, TabChangeInfo } from "../domain/types.js"
 import { findRuleGroup, isRealUrl } from "../shared/rules.js"
@@ -185,7 +186,7 @@ export const openManager = Effect.gen(function*() {
   const t = tabs.find((t) => L.tabUrl(t).startsWith(b.managerUrl))
   if (t) {
     yield* b.tabs.update(t.id, { active: true })
-    yield* b.windows.focus(t.windowId).pipe(Effect.orElse(() => Effect.void))
+    yield* b.windows.focus(t.windowId).pipe(Effect.catch(() => Effect.void))
   } else {
     yield* b.tabs.create({ url: b.managerUrl })
   }

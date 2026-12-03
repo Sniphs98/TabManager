@@ -7,7 +7,10 @@
  *  - Fehler sind typisiert (BrowserError mit Name der Operation) statt still verschluckt:
  *    Wer einen Fehler ignorieren will, muss es sichtbar tun (z. B. Effect.option).
  */
-import { Context, Data, Effect, Layer } from "effect"
+import * as Context from "effect/Context"
+import * as Data from "effect/Data"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
 import type { BrowserTab, BrowserTabGroup, BrowserWindow, CreateTabProps } from "../domain/types.js"
 
 export class BrowserError extends Data.TaggedError("BrowserError")<{
@@ -59,7 +62,7 @@ export interface BrowserApi {
   }
 }
 
-export class Browser extends Context.Tag("TabBereiche/Browser")<Browser, BrowserApi>() {}
+export class Browser extends Context.Service<Browser, BrowserApi>()("TabBereiche/Browser") {}
 
 /* ───────────────────────── Live (chrome.* / browser.*) ───────────────────────── */
 

@@ -4,7 +4,8 @@
  * Nur die Verdrahtung mit dem echten Browser: Alle Listener werden SYNCHRON beim Laden registriert
  * (sonst verpasst ein aufgeweckter Service Worker Ereignisse) und reichen an die Effect-Logik weiter.
  */
-import { Effect, ManagedRuntime } from "effect"
+import * as Effect from "effect/Effect"
+import * as ManagedRuntime from "effect/ManagedRuntime"
 import * as App from "./app/main.js"
 import { BrowserLive } from "./services/Browser.js"
 

@@ -12,7 +12,7 @@
  *  - Anheften nimmt einen Tab aus seiner Gruppe; leere Gruppen verschwinden.
  *  - Ein Tab, der aus einem Tab in einer Gruppe per Link geöffnet wird, landet in derselben Gruppe.
  */
-import { Effect } from "effect"
+import * as Effect from "effect/Effect"
 import type { BrowserTab, BrowserTabGroup, BrowserWindow, CreateTabProps, RemoveInfo, TabChangeInfo } from "../domain/types.js"
 import { type BrowserApi, BrowserError } from "../services/Browser.js"
 

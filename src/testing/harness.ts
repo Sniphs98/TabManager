@@ -11,7 +11,9 @@
  * Nach jeder Aktion liefert `drain` alle dabei entstandenen Browser-Ereignisse an die Handler –
  * in derselben Reihenfolge wie ein echter Browser (auch die Ereignisse der eigenen Aktionen).
  */
-import { Effect, Layer, TestClock } from "effect"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import { TestClock } from "effect/testing"
 import * as App from "../app/main.js"
 import type { AppState, Group } from "../domain/model.js"
 import { Browser } from "../services/Browser.js"
@@ -58,7 +60,7 @@ const makeTestApp = (fake: FakeBrowserState): TestApp => {
         case "removed": yield* App.onTabRemoved(ev.tabId, ev.info); break
       }
     }
-    return yield* Effect.dieMessage("drain: mehr als 10 000 Ereignisse – Endlosschleife?")
+    return yield* Effect.die(new Error("drain: mehr als 10 000 Ereignisse – Endlosschleife?"))
   })
   const state = Effect.orDie(App.debugState)
   const group = (name: string) => Effect.flatMap(state, (s) => {
@@ -69,7 +71,7 @@ const makeTestApp = (fake: FakeBrowserState): TestApp => {
   return {
     fake,
     drain,
-    user: (f) => Effect.zipRight(Effect.sync(f), drain),
+    user: (f) => Effect.andThen(Effect.sync(f), drain),
     request,
     ok: (msg) => Effect.flatMap(request(msg), (r) => r.ok ? Effect.succeed(r.result) : Effect.fail(new Error(`${String(msg.type)}: ${r.error}`))),
     state,
