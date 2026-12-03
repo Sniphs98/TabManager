@@ -72,7 +72,7 @@ jobs:
             --notes "Automatisch gebaut aus ${GITHUB_SHA::7}.
 
           - **Chrome / Edge / Brave:** \`tab-bereiche-chrome-$VERSION.zip\` entpacken → \`chrome://extensions\` → Entwicklermodus → *Entpackte Erweiterung laden*
-          - **Firefox:** \`about:debugging#/runtime/this-firefox\` → *Temporäres Add-on laden…* → \`tab-bereiche-firefox-$VERSION.zip\` auswählen" \
+          - **Firefox:** dauerhaft per signierter \`.xpi\` am Release \`v$VERSION\` (sofern eingerichtet), sonst \`about:debugging#/runtime/this-firefox\` → *Temporäres Add-on laden…* → \`tab-bereiche-firefox-$VERSION.zip\`" \
             --prerelease
 
       # Neue Versionsnummer im manifest.json → zusätzlich ein festes Release „vX.Y.Z“
@@ -90,3 +90,38 @@ jobs:
               --title "Tab-Bereiche $VERSION" \
               --generate-notes
           fi
+
+      # Firefox: bei addons.mozilla.org „selbst verteilt“ (unlisted) signieren lassen → .xpi + updates.json
+      # am Versions-Release. Installierte Firefox-Erweiterungen aktualisieren sich dann selbst (update_url).
+      # Braucht die Repository-Secrets AMO_JWT_ISSUER und AMO_JWT_SECRET – ohne sie wird übersprungen.
+      # Läuft, solange das Release vX.Y.Z noch keine .xpi hat (Mozilla signiert jede Version nur einmal);
+      # fehlende Signaturen lassen sich so per „Run workflow“ nachholen, nachdem die Secrets eingetragen sind.
+      - name: Firefox signieren (selbst verteilt) und ans Release hängen
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          XPI="tab-bereiche-firefox-$VERSION.xpi"
+          if [ -z "$AMO_JWT_ISSUER" ] || [ -z "$AMO_JWT_SECRET" ]; then
+            echo "::notice::Firefox-Signatur übersprungen: Secrets AMO_JWT_ISSUER / AMO_JWT_SECRET fehlen (siehe README)."
+            exit 0
+          fi
+          if gh release view "v$VERSION" --json assets --jq '.assets[].name' | grep -qx "$XPI"; then
+            echo "v$VERSION ist bereits signiert – nichts zu tun."
+            exit 0
+          fi
+          # Mozilla verlangt bei gebündeltem/minifiziertem Code den lesbaren Quellcode
+          git archive --format=zip -o dist/source.zip HEAD
+          npx --yes web-ext@8 sign \
+            --source-dir dist/firefox --artifacts-dir dist/signed \
+            --channel unlisted \
+            --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET" \
+            --upload-source-code dist/source.zip \
+            --approval-timeout 900000
+          mv dist/signed/*.xpi "dist/$XPI"
+          node scripts/firefox-updates-json.mjs "$GITHUB_REPOSITORY"
+          gh release upload "v$VERSION" "dist/$XPI" dist/updates.json --clobber
+          gh release upload latest "dist/$XPI" --clobber || true
